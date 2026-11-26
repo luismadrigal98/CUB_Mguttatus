@@ -3,9 +3,10 @@ set_environment <- function(required_pckgs,
                             personal_seed = as.numeric(Sys.time()),
                             parallel_backend = FALSE,
                             n_cores = NULL,
-                            src_dir = './src')
+                            src_dir = './src',
+                            src_files = NULL)
 {
-  #' This fucntion will set up the working environment for performing all the
+  #' This function will set up the working environment for performing all the
   #' analysis. It will load all the required packages, set the seed for
   #' reproducibility and set the parallel backend if required.
   #' 
@@ -26,6 +27,14 @@ set_environment <- function(required_pckgs,
   #' 
   #' @param src_dir A character string with the path to the source directory
   #' containing the required functions. Default set to './src'.
+  #'
+  #' @param src_files Optional character vector of file names inside src_dir to
+  #' source, in this order. NULL (default) sources every non-executable .R file.
+  #' A file that fails to source stops the run when src_files is given.
+  #'
+  #' Missing packages stop the run, naming all of them (until 2026-11-26 the
+  #' first missing package ended the loading loop inside a tryCatch, so every
+  #' package after it was silently left unattached).
   #' 
   #' @return invisible
   #' ___________________________________________________________________________
@@ -34,38 +43,19 @@ set_environment <- function(required_pckgs,
   
   message("Loading the required libraries")
   
-  tryCatch(
-    {
-      for(pckg in required_pckgs)
-      {
-        
-        if(!require(pckg, character.only = TRUE))
-        {
-          if (automatic_download == TRUE)
-          {
-            install.packages(pckg)
-            library(pckg, character.only = TRUE)
-          }
-          else
-          {
-            message(paste0("The automatic download of the required package ", 
-                           pckg,  " is disabled"))
-            message("Install it manually and run the script again")
-            stop()
-          }
-        }
-        else
-        {
-          library(pckg, character.only = TRUE)
-        }
-      }
-      
-      message("The required libraries have been loaded")
-    }, error = function(e) {
-      message("Some packages cannot be installed through CRAN, trying with remotes")
-      print(e)
-    })
-  
+  missing_pckgs <- required_pckgs[!vapply(required_pckgs, requireNamespace,
+                                           logical(1), quietly = TRUE)]
+  if (length(missing_pckgs) > 0 && automatic_download) {
+    install.packages(missing_pckgs)
+    missing_pckgs <- required_pckgs[!vapply(required_pckgs, requireNamespace,
+                                             logical(1), quietly = TRUE)]
+  }
+  if (length(missing_pckgs) > 0)
+    stop("Required packages not installed: ", paste(missing_pckgs, collapse = ", "),
+         call. = FALSE)
+  for (pckg in required_pckgs) library(pckg, character.only = TRUE)
+  message("The required libraries have been loaded")
+
   ## Setting the seed ----
   set.seed(personal_seed)
   
@@ -85,6 +75,12 @@ set_environment <- function(required_pckgs,
   
   # Source required functions
   message("Sourcing the required functions")
+  strict_sourcing <- !is.null(src_files)
+  if (strict_sourcing) {
+    source_files <- file.path(src_dir, src_files)
+    absent <- source_files[!file.exists(source_files)]
+    if (length(absent)) stop("src files not found: ", paste(absent, collapse = ", "), call. = FALSE)
+  } else
   source_files <- list.files(path = src_dir, pattern = "\\.R$", full.names = TRUE)
   # Exclude set_environment.R using basename so the match works with any path form
   source_files <- source_files[basename(source_files) != "set_environment.R"]
@@ -133,6 +129,8 @@ set_environment <- function(required_pckgs,
     tryCatch(
       source(f, local = FALSE),
       error = function(e) {
+        if (strict_sourcing)
+          stop(sprintf("Error sourcing %s: %s", f, conditionMessage(e)), call. = FALSE)
         warning(sprintf("Error sourcing %s: %s", f, conditionMessage(e)),
                 call. = FALSE)
       }

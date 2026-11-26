@@ -461,8 +461,6 @@ analyze_tAI_expression <- function(tAI_results, expression_data, output_dir = ".
     ) +
     theme_custom() +
     theme(
-      plot.title = element_text(size = 14, face = "bold"),
-      plot.subtitle = element_text(size = 10),
       legend.position = "right"
     )
   
@@ -486,7 +484,6 @@ analyze_tAI_expression <- function(tAI_results, expression_data, output_dir = ".
     ) +
     theme_custom() +
     theme(
-      plot.title = element_text(face = "bold"),
       legend.position = "none"
     )
   
@@ -508,7 +505,6 @@ analyze_tAI_expression <- function(tAI_results, expression_data, output_dir = ".
       ) +
       theme_custom() +
       theme(
-        plot.title = element_text(face = "bold"),
         legend.position = "bottom"
       )
   } else {
@@ -1006,8 +1002,6 @@ tRNA_codon_correlation <- function(codon_counts,
       y = "Codon Frequency (proportion of all codons)"
     ) +
     theme(
-      plot.title = element_text(face = "bold", hjust = 0.5, size = 14),
-      plot.subtitle = element_text(hjust = 0.5, size = 10),
       legend.position = "right"
     )
   
@@ -1070,8 +1064,6 @@ tRNA_codon_correlation <- function(codon_counts,
       theme_custom() +
       theme(
         axis.text.x = element_text(angle = 45, hjust = 1),
-        plot.title = element_text(face = "bold", hjust = 0.5, size = 14),
-        plot.subtitle = element_text(hjust = 0.5, size = 10),
         legend.position = "bottom"
       ) +
       labs(
@@ -1117,9 +1109,7 @@ tRNA_codon_correlation <- function(codon_counts,
           facet_wrap(~ AA, scales = "free", labeller = labeller(AA = facet_labels)) +
           theme_custom() +
           theme(
-            strip.text = element_text(face = "bold", size = 9),
-            plot.title = element_text(face = "bold", hjust = 0.5, size = 14),
-            plot.subtitle = element_text(hjust = 0.5, size = 10)
+            strip.text = element_text(face = "bold", size = 9)
           ) +
           labs(
             title = "Within-Family Correlations: Codon vs tRNA Proportions",

@@ -126,8 +126,6 @@ check_aa_frequency_vs_tRNA_supply <- function(codon_usage,
     ) +
     theme_custom() +
     theme(
-      plot.title = element_text(face = "bold", hjust = 0.5),
-      plot.subtitle = element_text(hjust = 0.5, size = 10),
       legend.position = "right"
     )
   

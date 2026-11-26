@@ -3,8 +3,14 @@ theme_custom <- function()
   #' Custom theme for ggplot plots
   #' ___________________________________________________________________________
   
+  #'
+  #' Figures carry no title or subtitle (project rule): that text belongs in
+  #' the figure legend of the manuscript. Both are blanked here, so a title set
+  #' anywhere upstream never reaches the saved figure.
   theme_bw(base_size = 14) +
     theme(
+      plot.title = element_blank(),
+      plot.subtitle = element_blank(),
       plot.background = element_rect(fill = "white", color = NA),
       panel.grid.major = element_blank(),
       panel.grid.minor = element_blank(),

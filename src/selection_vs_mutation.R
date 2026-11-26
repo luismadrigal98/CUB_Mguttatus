@@ -285,3 +285,314 @@ plot_decomposition <- function(tab) {
            expression("Expression level category (log"[10] * ")"), y = "Log-odds") +
     theme_custom() + theme(legend.position = "top", axis.text.x = element_text(angle = 45, hjust = 1))
 }
+
+# ---------------------------------------------------------------------------
+# The reframe analyses (ground truth of 2026-11-19, pipeline functions since
+# 2026-11-26). Scripts and reference outputs of the first run:
+# miscellanea_code/ground_truth_2026-11-19/.
+# ---------------------------------------------------------------------------
+
+.join_sites <- function(pop_sites, div_sites) {
+  # 4-fold sites with the lines' counts and both outgroup bases, reference agreeing.
+  x <- merge(data.table::as.data.table(pop_sites)[, .(Gene, pos3, ref3, n, A, C, G, T, n_alleles)],
+             data.table::as.data.table(div_sites)[, .(Gene, Pos, r = Ref, J = JUNG1_base, K = KONZA_base)],
+             by.x = c("Gene", "pos3"), by.y = c("Gene", "Pos"))[ref3 == r]
+  x[, r := NULL]
+  x[]
+}
+
+two_force_composition <- function(pol, meta, intron_comp, n_boot = 500L, seed = 7L,
+                                  trough = c(1.4, 2.0), top_min = 2.4) {
+  #' Selection for C and for G separately: log-odds of C and of G against W
+  #' (A+T) at 4-fold sites (mean line frequencies), minus the intronic log-odds
+  #' (genome-wide intron baseline). S_C is C over W, S_G is G over W, C_over_G
+  #' the difference. C over G is GC-conservative, so GC-biased gene conversion
+  #' cannot produce it (Galtier et al. 2018, MBE 35:1092); the strong-over-weak
+  #' components can. By S_Wright bin and by 0.2-wide expression category (top
+  #' pooled at 2.6), genes with >= 20 4-fold sites, intervals from resampling
+  #' genes within the group.
+  #' Attribute "top_minus_trough": each quantity at expression >= top_min minus
+  #' its value through the trough (expression in `trough`), gene bootstrap.
+  set.seed(seed)
+  ic <- data.table::fread(intron_comp)
+  c0 <- ic[, sum(q_pref_C * n_sites) / sum(n_sites)]; g0 <- ic[, sum(q_pref_G * n_sites) / sum(n_sites)]
+  w0 <- 1 - c0 - g0
+  g <- data.table::as.data.table(pol)[, .(C = sum(C / n), G = sum(G / n), n4 = .N), by = Gene]
+  g <- merge(g, data.table::as.data.table(meta)[, .(Gene, S, E = Mean_Log10_Exp)], by = "Gene")[
+    n4 >= 20 & is.finite(S) & is.finite(E)]
+  g[, W := n4 - C - G]
+  agg <- function(s) { C <- sum(s$C); G <- sum(s$G); W <- sum(s$W)
+    c(S_C = log(C / W) - log(c0 / w0), S_G = log(G / W) - log(g0 / w0), C_over_G = log(C / G) - log(c0 / g0)) }
+  g[, `:=`(Sbin = cut(S, c(-Inf, 0, 0.25, 0.5, 0.75, 1, 1.5, 2, Inf), right = FALSE),
+           Ecat = pmin(round(round(E / 0.2) * 0.2, 1), 2.6))]
+  one <- function(grouping, grp_col) {
+    lv <- if (is.factor(g[[grp_col]])) levels(droplevels(g[[grp_col]])) else sort(unique(g[[grp_col]]))
+    data.table::rbindlist(lapply(lv, function(k) {
+      s <- g[get(grp_col) == k]
+      e <- agg(s); b <- replicate(n_boot, agg(s[sample.int(nrow(s), nrow(s), TRUE)]))
+      data.table::data.table(grouping = grouping, group = as.character(k), genes = nrow(s),
+                             stat = names(e), est = e,
+                             lo = apply(b, 1, stats::quantile, 0.025), hi = apply(b, 1, stats::quantile, 0.975))
+    }))
+  }
+  out <- rbind(one("S", "Sbin"), one("expression", "Ecat"))
+  tr <- g[Ecat >= trough[1] & Ecat <= trough[2]]; tp <- g[Ecat >= top_min]
+  d <- function(a, b) agg(a) - agg(b)
+  bt <- replicate(n_boot * 2L, d(tp[sample.int(nrow(tp), nrow(tp), TRUE)], tr[sample.int(nrow(tr), nrow(tr), TRUE)]))
+  e <- d(tp, tr)
+  attr(out, "top_minus_trough") <- data.table::data.table(
+    stat = names(e), est = e, lo = apply(bt, 1, stats::quantile, 0.025), hi = apply(bt, 1, stats::quantile, 0.975),
+    top_genes = nrow(tp), trough_genes = nrow(tr))
+  attr(out, "intron_baseline") <- c(C = c0, G = g0, W = w0)
+  out[]
+}
+
+diversity_hump_check <- function(pop_sites, div_sites, intron_comp, theta_C, theta_SW = 0.05,
+                                 n_bins = 8L, n_boot = 400L, seed = 23L, rare_max = 0.05) {
+  #' Does selection on codon usage raise synonymous diversity (McVean &
+  #' Charlesworth 1999), once mutation bias is allowed to vary among genes?
+  #' Genes are binned on the composition of one half of their 4-fold sites
+  #' (alternating positions) and everything else is measured on the other half,
+  #' so the binning variable and the measured diversity share no sampling error.
+  #' Per bin: mutation bias m from rare polarized variants (DAF <= rare_max), the
+  #' selection S_sel that gives the observed composition at that bias (full
+  #' Wright inversion), Wright's pi at (S_sel, m) and the no-selection
+  #' counterfactual pi(0, m), against observed pi raw and per unit of three
+  #' gene-level neutral yardsticks (A<->T pi, intronic pi, A<->T divergence).
+  #' Systems: "C" (C vs not-C, the paper's) and "SW" (C+G vs A+T). theta is the
+  #' total scaled mutation rate (U + V); m sets its split.
+  set.seed(seed)
+  x <- .join_sites(pop_sites, div_sites)
+  data.table::setorder(x, Gene, pos3)
+  x[, half := ifelse(seq_len(.N) %% 2L == 1L, "A", "B"), by = Gene]
+  x[, anc := data.table::fifelse(J %chin% .acgt & J == K, J, NA_character_)]
+  x[, ac := data.table::fcase(anc == "A", A, anc == "C", C, anc == "G", G, anc == "T", T)]
+  x[, der := NA_character_]
+  b2 <- x[, !is.na(anc) & n_alleles == 2L & ac > 0L & ac < n]
+  x[b2, der := data.table::fcase(anc != "A" & A > 0L, "A", anc != "C" & C > 0L, "C",
+                                 anc != "G" & G > 0L, "G", default = "T")]
+  x[, rare := !is.na(der) & (n - ac) <= floor(rare_max * n)]
+  h <- function(k, n) 2 * k * (n - k) / (n * (n - 1))
+  x[, `:=`(Sb = C + G, wat = C == 0L & G == 0L)]
+  x[, oc := data.table::fcase(J == "A", A, J == "C", C, J == "G", G, J == "T", T)]
+  g <- x[, .(n = .N, fC = sum(C / n), fS = sum(Sb / n), piC = sum(h(C, n)), piSW = sum(h(Sb, n)),
+             nAT = sum(wat), piAT = sum(h(A, n)[wat]),
+             nATd = sum(wat & J %chin% c("A", "T")), dAT = sum(wat & J %chin% c("A", "T") & oc == 0L),
+             wA = sum((A / n)[wat & J %chin% c("A", "T")]), wT = sum((T / n)[wat & J %chin% c("A", "T")]),
+             owA = sum(wat & J == "A"), owT = sum(wat & J == "T"),
+             a_notC = sum(!is.na(anc) & anc != "C"), a_C = sum(!is.na(anc) & anc == "C"),
+             a_W = sum(anc %chin% c("A", "T")), a_S = sum(anc %chin% c("C", "G")),
+             toC = sum(rare & anc != "C" & der == "C"), fromC = sum(rare & anc == "C"),
+             toS = sum(rare & anc %chin% c("A", "T") & der %chin% c("C", "G")),
+             fromS = sum(rare & anc %chin% c("C", "G") & der %chin% c("A", "T"))), by = .(Gene, half)]
+  oth <- g[, .(Gene, half = ifelse(half == "A", "B", "A"), m_n = n, oC = fC / n, oS = fS / n)]
+  g <- merge(g, oth[m_n >= 10], by = c("Gene", "half"))[n >= 10]
+  ip <- data.table::fread(intron_comp)[n_sites >= 100, .(Gene, piI = pi_total * n_sites / 2, nI = n_sites / 2)]
+  g <- merge(g, ip, by = "Gene", all.x = TRUE)
+  grid <- seq(-6, 9, by = 0.005)
+  analyse <- function(sys, theta, nb) {
+    if (sys == "C") { g[, bv := oC]; tot <- "fC"; pin <- "piC"; to <- "toC"; fr <- "fromC"; ato <- "a_notC"; afr <- "a_C" }
+    else            { g[, bv := oS]; tot <- "fS"; pin <- "piSW"; to <- "toS"; fr <- "fromS"; ato <- "a_W"; afr <- "a_S" }
+    br <- unique(stats::quantile(g$bv, seq(0, 1, length.out = n_bins + 1L)))
+    g[, bin := cut(bv, br, include.lowest = TRUE, labels = FALSE)]
+    st <- function(s) {
+      q  <- sum(s[[tot]]) / sum(s$n)
+      m  <- log((sum(s[[to]]) / sum(s[[ato]])) / (sum(s[[fr]]) / sum(s[[afr]])))
+      V  <- theta * exp(m) / (1 + exp(m)); U <- theta - V
+      qg <- .wright_Q_kummer(grid, U, V)
+      Ssel <- stats::approx(qg, grid, xout = q, ties = mean)$y
+      atd <- (sum(s$dAT) / sum(s$nATd)) / (1 - (sum(s$wA) / sum(s$nATd)) * (sum(s$owA) / sum(s$nATd)) -
+                                           (sum(s$wT) / sum(s$nATd)) * (sum(s$owT) / sum(s$nATd)))
+      si <- s[is.finite(piI)]
+      c(Q = q, m = m, S_sel = Ssel, pi = sum(s[[pin]]) / sum(s$n),
+        W = wright_pi_2allele(Ssel, U, V), M0 = wright_pi_2allele(0, U, V),
+        piAT = sum(s$piAT) / sum(s$nAT), piI = sum(si$piI) / sum(si$nI), dAT = atd)
+    }
+    bins <- sort(unique(g$bin)); gi <- split(seq_len(nrow(g)), g$Gene)
+    fullst <- function(rows) sapply(bins, function(b) st(g[rows[g$bin[rows] == b]]))
+    rel <- function(e) {
+      r1 <- function(k) e[k, ] / e[k, 1]
+      rbind(obs_raw = r1("pi"), obs_per_piAT = r1("pi") / r1("piAT"), obs_per_piIntron = r1("pi") / r1("piI"),
+            obs_per_dAT = r1("pi") / r1("dAT"), Wright = r1("W"), no_selection = r1("M0"))
+    }
+    e <- fullst(seq_len(nrow(g)))
+    bt <- replicate(nb, rel(fullst(unlist(gi[sample.int(length(gi), length(gi), TRUE)], use.names = FALSE))))
+    r <- rel(e)
+    q <- function(k, p) apply(bt[k, , , drop = FALSE], 2, stats::quantile, p, na.rm = TRUE)
+    data.table::rbindlist(lapply(rownames(r), function(k) data.table::data.table(
+      system = sys, theta = theta, bin = bins, genes_halves = as.integer(table(factor(g$bin, levels = bins))),
+      Q = e["Q", ], mut_logodds = e["m", ], S_sel = e["S_sel", ],
+      quantity = k, rel_to_bin1 = r[k, ], lo = q(k, 0.025), hi = q(k, 0.975))))
+  }
+  out <- rbind(analyse("C", theta_C, n_boot), analyse("SW", theta_SW, n_boot))
+  # Sensitivity of the two predictions to theta (estimates only).
+  sens <- data.table::rbindlist(lapply(c(0.5, 2), function(f) rbind(
+    analyse("C", theta_C * f, 2L)[quantity %in% c("Wright", "no_selection")][, theta_factor := f],
+    analyse("SW", theta_SW * f, 2L)[quantity %in% c("Wright", "no_selection")][, theta_factor := f])))
+  attr(out, "theta_sensitivity") <- sens[, .(system, theta_factor, theta, bin, S_sel, quantity, rel_to_bin1)]
+  out[]
+}
+
+single_copy_check <- function(pop_sites, div_sites, meta, annotation_file, taxon = "JUNG1",
+                              n_boot = 400L, seed = 6L) {
+  #' Paralogs as an explanation for the rise of the neutral rate and of pi/d
+  #' with S: repeat the comparison S in [1, 1.5) vs S < 0.25 on single-copy
+  #' genes (PANTHER subfamily shared by no other gene, one primary transcript per
+  #' locus; genes without a PANTHER hit excluded), next to all genes with a hit.
+  #' Neutral rate: fixed A/G/T changes per opportunity at the same 4-fold sites.
+  set.seed(seed)
+  an <- data.table::fread(annotation_file, sep = "\t", quote = "")
+  data.table::setnames(an, 1, "pacId")
+  an <- unique(an[, .(Gene = sub("^MgIM767\\.", "", locusName), sf = sub("^.* ", "", Panther))][sf != ""], by = "Gene")
+  an[, fam_size := .N, by = sf]
+  x <- .join_sites(pop_sites, div_sites)
+  x[, o := if (taxon == "JUNG1") J else K]
+  x <- x[o %chin% .acgt]
+  x[, `:=`(oc = data.table::fcase(o == "A", A, o == "C", C, o == "G", G, o == "T", T),
+           pi_tot = n / (n - 1) * (1 - ((A / n)^2 + (C / n)^2 + (G / n)^2 + (T / n)^2)))]
+  x[, agt := C == 0L & o != "C"]
+  y <- merge(merge(x, data.table::as.data.table(meta)[, .(Gene, S)], by = "Gene"), an[, .(Gene, fam_size)], by = "Gene")
+  g <- y[, .(fam = fam_size[1], S = S[1], n4 = .N, QI = sum(C / n), Qo = sum(o == "C"),
+             dC = sum((o == "C" & C == 0L) | (o != "C" & C == n)), piC = sum(2 * C * (n - C) / (n * (n - 1))),
+             nN = sum(agt), dN = sum(agt & oc == 0L), piN = sum(pi_tot[agt]),
+             fA = sum((A / n)[agt]), fG = sum((G / n)[agt]), fT = sum((T / n)[agt]),
+             oA = sum(agt & o == "A"), oG = sum(agt & o == "G"), oT = sum(agt & o == "T")), by = Gene][n4 >= 20]
+  st <- function(s) {
+    nr <- (sum(s$dN) / sum(s$nN)) / (1 - sum(c(sum(s$fA), sum(s$fG), sum(s$fT)) / sum(s$nN) *
+                                             c(sum(s$oA), sum(s$oG), sum(s$oT)) / sum(s$nN)))
+    QI <- sum(s$QI) / sum(s$n4); Qo <- sum(s$Qo) / sum(s$n4)
+    c(neutral_rate = nr, turnover = (sum(s$dC) / sum(s$n4)) / (QI * (1 - Qo) + Qo * (1 - QI)) / nr,
+      pi_d_C = (sum(s$piC) / sum(s$n4)) / (sum(s$dC) / sum(s$n4)),
+      pi_d_AGT = (sum(s$piN) / sum(s$nN)) / (sum(s$dN) / sum(s$nN)))
+  }
+  cmp <- function(s) { lo <- s[S < 0.25]; hi <- s[S >= 1 & S < 1.5]; st(hi) / st(lo) }
+  data.table::rbindlist(lapply(c("all genes with a PANTHER hit", "single-copy (subfamily of one)"), function(lab) {
+    s <- if (startsWith(lab, "all")) g else g[fam == 1]
+    e <- cmp(s); b <- replicate(n_boot, cmp(s[sample.int(nrow(s), nrow(s), TRUE)]))
+    data.table::data.table(Outgroup = taxon, gene_set = lab, genes = nrow(s),
+                           genes_low_S = sum(s$S < 0.25, na.rm = TRUE),
+                           genes_high_S = sum(s$S >= 1 & s$S < 1.5, na.rm = TRUE),
+                           quantity = names(e), high_over_low = e,
+                           lo = apply(b, 1, stats::quantile, 0.025), hi = apply(b, 1, stats::quantile, 0.975))
+  }))
+}
+
+sfs_slopes_misorientation <- function(pol, meta, by = c("S", "expression"), eps = c(0, 0.01, 0.02, 0.05),
+                                      n_bins = 20L, n_boot = 200L, seed = 11L) {
+  #' Sensitivity of the SFS-direction slopes to misidentified ancestral alleles.
+  #' A misoriented site of the favored direction at derived frequency x is seen
+  #' as the unfavored direction at 1 - x, and vice versa. With a misorientation
+  #' rate eps, observed counts in mirrored DAF bins (b, b') are
+  #'   F_b = (1 - eps) F*_b + eps U*_b',   U_b' = (1 - eps) U*_b' + eps F*_b,
+  #' which is inverted for the true counts; the logistic slope is then fitted to
+  #' the corrected binned counts (eps = 0 gives the binned, uncorrected slope).
+  #' The bias can go either way. When the unfavored direction is the more common
+  #' one (AT-biased mutation), misoriented unfavored variants at low frequency
+  #' reappear as favored ones at high frequency and INFLATE the slope, so the
+  #' correction lowers it; the size of the effect grows with that asymmetry.
+  #' outgroup_disagreement() estimates eps per group.
+  by <- match.arg(by); set.seed(seed)
+  s <- merge(pol[!is.na(der), .(Gene, dir = paste0(anc, ">", der), daf)], .groups(meta, by), by = "Gene")
+  brk <- seq(0, 1, length.out = n_bins + 1L); mid <- (brk[-1] + brk[-length(brk)]) / 2
+  s[, bin := findInterval(daf, brk, rightmost.closed = TRUE, all.inside = TRUE)]
+  fit_counts <- function(Fc, Uc, e) {
+    mir <- rev(seq_len(n_bins))
+    Ft <- ((1 - e) * Fc - e * Uc[mir]) / (1 - 2 * e); Ut <- ((1 - e) * Uc - e * Fc[mir]) / (1 - 2 * e)
+    Ft <- pmax(Ft, 0); Ut <- pmax(Ut, 0); ok <- (Ft + Ut) > 0
+    if (sum(ok) < 3) return(NA_real_)
+    suppressWarnings(stats::glm.fit(cbind(1, mid[ok]), Ft[ok] / (Ft[ok] + Ut[ok]),
+                                    weights = (Ft + Ut)[ok], family = stats::binomial())$coefficients[2])
+  }
+  counts <- function(d) {
+    Fc <- tabulate(d$bin[d$y == 1L], n_bins); Uc <- tabulate(d$bin[d$y == 0L], n_bins)
+    list(F = Fc, U = Uc)
+  }
+  out <- list()
+  for (k in names(.slope_pairs)) {
+    pr <- .slope_pairs[[k]]
+    d <- s[dir %chin% c(pr$fav, pr$unf)]
+    d[, y := as.integer(dir %chin% pr$fav)]
+    for (gname in levels(droplevels(d$grp))) {
+      dg <- d[grp == gname]; gi <- split(seq_len(nrow(dg)), dg$Gene)
+      cc <- counts(dg)
+      bt <- replicate(n_boot, { ii <- unlist(gi[sample.int(length(gi), length(gi), TRUE)], use.names = FALSE)
+                                counts(dg[ii]) }, simplify = FALSE)
+      for (e in eps) {
+        b <- vapply(bt, function(z) fit_counts(z$F, z$U, e), numeric(1))
+        out[[length(out) + 1L]] <- data.table::data.table(
+          grouping = by, group = gname, pair = k, eps = e, sites = nrow(dg), slope = fit_counts(cc$F, cc$U, e),
+          lo = stats::quantile(b, 0.025, na.rm = TRUE), hi = stats::quantile(b, 0.975, na.rm = TRUE))
+      }
+    }
+  }
+  r <- data.table::rbindlist(out)
+  r[, group := factor(group, levels = levels(.groups(meta, by)$grp))]
+  r[order(pair, eps, group)]
+}
+
+outgroup_disagreement <- function(pop_sites, div_sites, meta, by = c("S", "expression")) {
+  #' How often the two outgroups disagree at segregating biallelic 4-fold sites,
+  #' and how often they agree on a third base, by group. Polarization uses only
+  #' sites where they agree on one of the two segregating bases; a trend in
+  #' disagreement with S or expression would flag a trend in misorientation.
+  #' eps_est: misorientation rate among polarized sites from the sites where
+  #' both outgroups carry a third base. A substitution on the outgroup side
+  #' lands on the other segregating base (a misorientation) in about one case
+  #' of three and on a third base in two of three, so eps ~ third-base rate / 2
+  #' (shared ancestral polymorphism that both outgroups sorted to the derived
+  #' allele is not counted; with M. jungermannioides required to agree it needs a
+  #' polymorphism older than that split).
+  by <- match.arg(by)
+  x <- .join_sites(pop_sites, div_sites)[n_alleles == 2L & J %chin% .acgt & K %chin% .acgt]
+  x[, seg2 := (A > 0L) + (C > 0L) + (G > 0L) + (T > 0L) == 2L]
+  x <- x[seg2 == TRUE]
+  x[, J_in := data.table::fcase(J == "A", A, J == "C", C, J == "G", G, J == "T", T) > 0L]
+  x[, K_in := data.table::fcase(K == "A", A, K == "C", C, K == "G", G, K == "T", T) > 0L]
+  x <- merge(x, .groups(meta, by), by = "Gene")
+  r <- x[, .(sites = .N, disagree = mean(J != K), agree_polarizable = mean(J == K & J_in),
+             agree_third_base = mean(J == K & !J_in)), by = .(group = grp)]
+  r[, eps_est := (agree_third_base / 2) / agree_polarizable]
+  r[, grouping := by]
+  data.table::setcolorder(r, "grouping")
+  r[order(group)]
+}
+
+plot_two_force <- function(tab) {
+  #' S_C, S_G and C over G (log-odds against W, minus the intronic baseline) by
+  #' expression category, with 95% gene-bootstrap intervals.
+  d <- data.table::as.data.table(tab)[grouping == "expression"]
+  d[, x := as.numeric(group)]
+  d[, stat := factor(stat, levels = c("S_C", "S_G", "C_over_G"),
+                     labels = c("C over A+T", "G over A+T", "C over G"))]
+  ggplot2::ggplot(d, ggplot2::aes(x, est, colour = stat)) +
+    ggplot2::geom_hline(yintercept = 0, linetype = "dashed", colour = "grey50") +
+    ggplot2::geom_errorbar(ggplot2::aes(ymin = lo, ymax = hi), width = 0.05,
+                           position = ggplot2::position_dodge(width = 0.08)) +
+    ggplot2::geom_point(size = 2.2, position = ggplot2::position_dodge(width = 0.08)) +
+    ggplot2::scale_colour_manual(values = c("C over A+T" = "#1F78B4", "G over A+T" = "#FF7F00",
+                                            "C over G" = "#6A3D9A"), name = NULL) +
+    ggplot2::labs(x = expression("Expression level category (log"[10] * ")"),
+                  y = "Log-odds minus the intronic log-odds") +
+    theme_custom() + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5))
+}
+
+plot_hump_check <- function(tab, system = "C") {
+  #' Diversity relative to the lowest composition bin: observed (raw and per
+  #' unit of each neutral yardstick) against Wright's prediction and the
+  #' no-selection counterfactual at each bin's own mutation bias.
+  d <- data.table::as.data.table(tab)[system == (system)]
+  d[, kind := data.table::fifelse(quantity %chin% c("Wright", "no_selection"), "prediction", "observed")]
+  d[, quantity := factor(quantity, levels = c("obs_raw", "obs_per_piAT", "obs_per_piIntron", "obs_per_dAT",
+                                              "Wright", "no_selection"),
+                         labels = c("Observed", "Observed / A<->T pi", "Observed / intronic pi",
+                                    "Observed / A<->T d", "Wright (S_sel, m)", "No selection (0, m)"))]
+  ggplot2::ggplot(d, ggplot2::aes(S_sel, rel_to_bin1, colour = quantity, linetype = kind)) +
+    ggplot2::geom_hline(yintercept = 1, colour = "grey60") +
+    ggplot2::geom_line() + ggplot2::geom_point(size = 1.8) +
+    ggplot2::geom_errorbar(data = d[kind == "observed"], ggplot2::aes(ymin = lo, ymax = hi), width = 0.01) +
+    ggplot2::scale_linetype_manual(values = c(observed = "solid", prediction = "dashed"), guide = "none") +
+    ggplot2::labs(x = expression(S[sel] * " (bin, mutation bias from rare variants)"),
+                  y = "4-fold diversity relative to the lowest bin", colour = NULL) +
+    theme_custom() + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5),
+                                    legend.box = "vertical")
+}

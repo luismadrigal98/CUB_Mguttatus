@@ -407,14 +407,19 @@ calculate_cdc_single <- function(codon_counts, genetic_code,
 }
 
 calculate_cdc_all <- function(codon_usage_df, genetic_code, 
-                              n_bootstrap = 1000, n_cores = NULL)
+                              n_bootstrap = 1000, n_cores = NULL, seed = 1998L)
 {
   #' Calculate CDC for all genes in codon usage data frame (optimized with parallel processing)
   #'
   #' @param codon_usage_df Data frame with Gene_name column and codon count columns
   #' @param genetic_code Named vector mapping codons to amino acids
   #' @param n_bootstrap Number of bootstrap replicates per gene (default: 1000)
-  #' @param n_cores Number of cores for parallel processing (default: detect available)
+  #' @param n_cores Number of cores for parallel processing (default: the
+  #'   cores allocated to the job, parallelly::availableCores() minus one)
+  #' @param seed Base seed. Gene i draws its bootstrap with set.seed(seed + i),
+  #'   so p-values are reproducible and do not depend on the number of cores or
+  #'   on which worker takes which gene. Until 2026-11-26 the PSOCK workers were
+  #'   never seeded, so CDC p-values changed from run to run.
   #' @return Data frame with Gene_name, CDC, and p_value columns
   #' ___________________________________________________________________________
   
@@ -425,9 +430,9 @@ calculate_cdc_all <- function(codon_usage_df, genetic_code,
   
   # Setup parallel processing
   if (is.null(n_cores)) {
-    n_cores <- parallel::detectCores() - 1
+    n_cores <- parallelly::availableCores(omit = 1L)
   }
-  n_cores <- max(1, min(n_cores, parallel::detectCores()))
+  n_cores <- max(1, min(n_cores, parallelly::availableCores()))
   
   cat(sprintf("Using %d cores for parallel processing\n", n_cores))
   
@@ -456,7 +461,8 @@ calculate_cdc_all <- function(codon_usage_df, genetic_code,
     # Extract codon counts for this gene
     gene_counts <- codon_usage_df[i, , drop = FALSE]
     
-    # Calculate CDC
+    # Calculate CDC (per-gene seed: reproducible whatever the scheduling)
+    set.seed(seed + i)
     cdc_result <- calculate_cdc_single(gene_counts, genetic_code, n_bootstrap)
     
     # Return just the essentials
@@ -533,7 +539,7 @@ plot_cdc_bootstrap <- function(cdc_result)
 integrate_cdc_analysis <- function(codon_usage, genetic_code, 
                                    expression_data = NULL, 
                                    n_bootstrap = 100, 
-                                   n_cores = NULL) 
+                                   n_cores = NULL, seed = 1998L) 
 {
   #' Integrate CDC analysis with main analysis pipeline
   #'
@@ -557,7 +563,8 @@ integrate_cdc_analysis <- function(codon_usage, genetic_code,
   cdc_results <- calculate_cdc_all(codon_usage, 
                                    genetic_code, 
                                    n_bootstrap, 
-                                   n_cores)
+                                   n_cores,
+                                   seed = seed)
   
   # Merge with expression data if provided
   if (!is.null(expression_data)) {
