@@ -1,3 +1,10 @@
+## NOTE (2026-11-26): this test compares GC-segregating with AT-only 4-fold sites, each
+## minus the introns, over 14 chromosomes. Those site classes differ in neutral diversity
+## whatever selection does (their mutational input differs), so a positive difference
+## does not isolate selection. Stage 15 (b), diversity_hump_check(), is the corrected test:
+## with gene-specific mutation bias the effect of selection on 4-fold diversity cannot be
+## separated from the yardstick used. Kept so the old numbers can be reproduced.
+
 ## %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 ## RESULTS 9 — Diversity hump: GC-segregating sites carry excess heterozygosity
 ##   Produces:

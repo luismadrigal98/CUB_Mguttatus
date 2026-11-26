@@ -66,6 +66,9 @@ TRIM_BP=${TRIM_BP:-30}
 MIN_WIDTH=${MIN_WIDTH:-86}
 MIN_CALLED=${MIN_CALLED:-10}
 MIN_CALLED_OUTGROUP=${MIN_CALLED_OUTGROUP:-50}   # outgroup tables: same as 4-fold sites
+# Intronic spectrum polarized by both outgroups (2026-11-26; stage 15 of main_CUB.R,
+# the gBGC test): written whenever OUTGROUPS names JUNG1 and KONZA.
+POLARIZED_OUT=${POLARIZED_OUT:-$(dirname "$OUT")/intron_polarized_sfs.csv}
 MASK_ARGS=()
 for m in ${MASKS:-}; do
   [[ -f "${m#*=}" ]] || { echo "ERROR: mask file not found: ${m#*=}" >&2; exit 1; }
@@ -75,6 +78,9 @@ for m in ${OUTGROUPS:-}; do
   [[ -f "${m#*=}" ]] || { echo "ERROR: outgroup track not found: ${m#*=}" >&2; exit 1; }
   MASK_ARGS+=(--outgroup "$m")
 done
+if [[ " ${OUTGROUPS:-} " == *" JUNG1="* && " ${OUTGROUPS:-} " == *" KONZA="* ]]; then
+  MASK_ARGS+=(--polarized-out "$POLARIZED_OUT" --polarize-with JUNG1,KONZA)
+fi
 
 echo "Job: ${SLURM_JOB_ID:-local}"
 echo "VCF: $VCF"
@@ -85,6 +91,7 @@ echo "CPUS: $CPUS, workers: $WORKERS, buffer_mb: $BUFFER_MB, batch_size: $BATCH_
 echo "trim_bp: $TRIM_BP, min_width: $MIN_WIDTH, min_called: $MIN_CALLED, outgroup tables: $MIN_CALLED_OUTGROUP"
 echo "masks: ${MASKS:-none}"
 echo "outgroups: ${OUTGROUPS:-none}"
+echo "polarized intronic spectrum: $( [[ " ${MASK_ARGS[*]-} " == *"--polarized-out"* ]] && echo "$POLARIZED_OUT" || echo none )"
 
 if command -v module >/dev/null 2>&1; then
   module load conda

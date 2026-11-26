@@ -121,6 +121,47 @@ set_environment(required_pckgs = required_libraries, personal_seed = 1998,
                 parallel_backend = T, n_cores = pipeline_n_cores,
                 src_files = pipeline_src_files)
 
+## Every input the stages read, checked before anything runs: in strict mode a
+## missing file stops the run here, in seconds, instead of at the stage that
+## needs it, hours in. (file, what makes it, stage)
+pipeline_inputs <- read.table(header = TRUE, sep = "|", strip.white = TRUE, stringsAsFactors = FALSE, text = "
+file | made_by | stage
+data/plant_preferred_codons.txt | literature table | 00, 09
+data/Mguttatusvar_IM767_887_v2.1.cds_primaryTranscriptOnlyClean.fa | Phytozome CDS | 01
+data/compiled_expression_IM767.txt | expression compilation | 01
+data/all_chromosomes.bygene.pi.txt | calculate_pi.py | 03
+data/CAI_Reference_Set_Mguttatus.txt | reference genes | 04
+data/Mguttatusvar_IM767_887_v2.0_tRNA_filtered.txt | tRNAscan | 05, 10
+data/sfs_introns_G.csv | Bash_scripts/run_sfs_introns.sh | 06
+data/sfs_introns_C.csv | Bash_scripts/run_sfs_introns.sh | 06
+data/pi_operational.csv | two-allele pi | 06
+data/Mguttatusvar_IM767_887_v2.1.annotation_info.txt | Phytozome | 07, 15
+data/Lovell_et_al_2025_IM767_recombination_map_Appendix_S6.csv | Lovell et al. 2025 | 11
+data/all_chromosomes.codon_frequencies.txt | 187-line codon counts | 12-16
+data/intron_2_allele.csv | run_intronic_twostate.sh (all-sites VCF) | 06, 13-15
+data/intron_sfs_by_gene.csv | run_intronic_twostate.sh | 13
+data/Mguttatusvar_IM767_887_v2.1.gene.gff3 | Phytozome | 13
+data/Mguttatusvar_IM767_887_v2.0.fa | Phytozome | 13
+data/all_chromosomes.pi_per_gene_feature.txt | calculate_pi_by_feature.py | 13
+data/divergence/fourfold_sites.tsv.gz | run_divergence_by_gene.sh | 14-15
+data/divergence/intron_divergence_by_gene.tsv | run_divergence_by_gene.sh | 14
+data/divergence/zerofold_divergence_by_gene.tsv | run_divergence_by_gene.sh | 14
+data/divergence/zerofold_sites.tsv.gz | run_divergence_by_gene.sh | 14
+data/divergence/summary_by_chrom.tsv | run_divergence_by_gene.sh | 14
+data/intron_2_allele_JUNG1.csv | run_intronic_twostate.sh with OUTGROUPS | 14-15
+data/intron_2_allele_KONZA.csv | run_intronic_twostate.sh with OUTGROUPS | 14-15
+data/intron_polarized_sfs.csv | run_intronic_twostate.sh with OUTGROUPS (2026-11-26+) | 15
+data/all_chromosomes.pi_by_compartment.txt | calculate_pi_by_feature.py | 17
+")
+pipeline_inputs$present <- file.exists(pipeline_inputs$file)
+for (i in seq_len(nrow(pipeline_inputs)))
+  cat(sprintf("[inputs] %-7s %-66s stage %s\n", if (pipeline_inputs$present[i]) "ok" else "MISSING",
+              pipeline_inputs$file[i], pipeline_inputs$stage[i]))
+cub_require(all(pipeline_inputs$present),
+            paste0("missing inputs: ", paste(sprintf("%s (%s)", pipeline_inputs$file[!pipeline_inputs$present],
+                                                     pipeline_inputs$made_by[!pipeline_inputs$present]),
+                                             collapse = "; ")))
+
 # 1.1) Definition of globals ----
 # Look-up table
 

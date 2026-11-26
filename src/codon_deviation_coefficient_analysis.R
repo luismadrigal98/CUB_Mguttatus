@@ -382,12 +382,15 @@ calculate_cdc_single <- function(codon_counts, genetic_code,
   # Generate all bootstrap samples at once using rmultinom
   random_counts_matrix <- rmultinom(n_bootstrap, total_codons, expected_freqs)
   
-  # Calculate CDC for all bootstrap samples - vectorized
-  bootstrap_cdc <- apply(random_counts_matrix, 2, function(counts) {
-    random_observed <- counts / sum(counts)
-    names(random_observed) <- sense_codons
-    calc_cdc(expected, random_observed)
-  })
+  # CDC of every bootstrap sample at once: the same cosine distance as calc_cdc()
+  # (codons aligned on intersect(names(expected), sense codons), frequencies over
+  # all sense codons), as matrix algebra instead of 10,000 calls per gene. The
+  # draws are unchanged, so p-values are identical (2026-11-26; ~100x faster).
+  codons_b <- intersect(names(expected), sense_codons)
+  E <- as.numeric(expected[codons_b])
+  obs <- random_counts_matrix[match(codons_b, sense_codons), , drop = FALSE] /
+    rep(colSums(random_counts_matrix), each = length(codons_b))
+  bootstrap_cdc <- 1 - colSums(E * obs) / (sqrt(sum(E^2)) * sqrt(colSums(obs^2)))
   
   # Calculate two-sided p-value
   p_lower <- sum(bootstrap_cdc <= cdc_value) / n_bootstrap

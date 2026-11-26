@@ -668,6 +668,13 @@ n_drift_barrier <- sum(plot_barrier$SW_group == "Drift")
 # Formerly the figure's subtitle; the counts belong in the Fig 5A legend.
 cat(sprintf("[Drift barrier] drift %d genes | nearly neutral %d | selection %d\n",
             n_drift_barrier, n_nearly_neutral, n_sel_barrier))
+cub_report("U (intronic calibration, 4N u away from C)", U_gene_calib)
+cub_report("V (intronic calibration, 4N v toward C)", V_gene_calib)
+cub_report("genes with S_Wright", nrow(plot_barrier))
+cub_report("genes S_Wright >= 1 (selection)", n_sel_barrier)
+cub_report("genes 0 <= S_Wright < 1 (nearly neutral)", n_nearly_neutral)
+cub_report("genes S_Wright < 0 (drift)", n_drift_barrier)
+cub_report("median S_Wright", stats::median(plot_barrier$S_Wright_signed))
 
 barrier_colors <- c("Selection" = "#E41A1C", "Nearly neutral" = "gray", 
                     "Drift" = "#377EB8")

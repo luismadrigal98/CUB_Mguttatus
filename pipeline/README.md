@@ -1,0 +1,149 @@
+# The CUB paper pipeline
+
+`main_CUB.R` runs the stage scripts in `pipeline/stages/` in order, in one R
+session, through `pipeline/runtime.R`. Until 2026-11-26 the pipeline was one
+4,244-line script; it is kept verbatim at `archive/main_CUB_monolith_2026-11-26.R`,
+and the first split of it into stages reproduced it byte for byte.
+
+## Running
+
+```bash
+Rscript main_CUB.R                 # every stage
+Rscript main_CUB.R --list          # stage ids
+Rscript main_CUB.R --from 14       # resume at stage 14 (loads results/checkpoints/after_13.rds)
+Rscript main_CUB.R --only 15       # rerun one stage from the checkpoint before it
+sbatch Bash_scripts/run_main_CUB.sh [same options]    # cluster
+```
+
+Every run writes `results/run/`:
+
+| File | Content |
+|---|---|
+| `run_info.tsv` | git commit (and whether the tree was dirty), options, stages, seeds, strict mode, R version, host, SLURM job |
+| `input_manifest.tsv` | size and md5 of every file under `data/` |
+| `stage_timings.tsv` | seconds and peak memory per stage |
+| `sessionInfo.txt` | package versions |
+| `key_numbers.tsv` | the contested numbers the manuscript cites (U, V, S counts, divergence times, two-force contrasts, SFS slopes, hump check, single-copy ratios, misorientation), with intervals and the stage that computed them |
+| `FAILED.tsv` | stage, error and call, if a stage stopped the run |
+
+Stage 00 also lists every input file with the stage that reads it, and in
+strict mode stops at once if any is missing.
+
+Checkpoints (`results/checkpoints/after_NN.rds`) hold the objects later stages
+read (`pipeline/checkpoint_contents.tsv`) and the random-number state, so a
+resumed run reproduces an uninterrupted one.
+
+## What makes it robust (changes of 2026-11-26)
+
+- **Strict inputs.** A missing required input stops the run with its name
+  (`cub_require()`). The single script skipped whole sections silently: the
+  divergence block, the intron controls, and the intronic calibration of U and V,
+  which every S in the paper depends on. `CUB_STRICT=0` restores the old behavior
+  for development.
+- **No stale reads.** The U, V calibration used to read
+  `results/neutral_mutation_parameters.csv` back from disk, so without the SFS
+  inputs it used whatever a previous run had left there. It now uses the fit in
+  memory.
+- **Reproducible bootstraps.** The CDC bootstrap ran on parallel workers that
+  were never seeded, so CDC p-values changed between runs. Each gene now draws
+  from `set.seed(1998 + i)`, independent of the number of cores. Each stage NN
+  starts from `set.seed(1998 + NN)`, so editing one stage no longer shifts the
+  bootstrap draws of every stage after it (`--seed-stream` restores the single
+  stream, for comparisons with the old script).
+- **Packages and modules.** 28 packages, attached in the old order, replace a
+  54-entry list. A missing package used to end the loading loop silently inside
+  a `tryCatch`, leaving every later package unattached. 39 explicit `src/`
+  files replace sourcing all 76, which also loaded four functions defined twice.
+- **Cores.** `parallelly::availableCores()` (the SLURM allocation) replaces
+  `parallel::detectCores()` (the whole node).
+- **Preferred-codon frequency.** Supplementary Figure 3 was drawn from a
+  February 2026 per-site file built with AnaCoDa's codons (Val GTG; Arg AGG and
+  Ser AGC applied to the four-fold CGN and TCN codons), and it counted missing
+  genotypes as non-preferred. It is now computed from the lines' codon counts
+  with this study's calls (`src/preferred_frequency.R`).
+- **No figure titles.** `theme_custom()` blanks titles and subtitles; the stage
+  code no longer sets them. Counts that were in the Fig 5A subtitle are printed
+  to the log for the legend.
+- **g:Profiler.** Each GO result is saved with its query, background and
+  g:Profiler version, and reused only if the service is unreachable and the
+  gene lists are identical.
+- **The reframe analyses are pipeline stages** (stage 15): selection vs mutation
+  by SFS slopes and rare-variant decomposition, the two-force composition
+  (C over A+T, G over A+T, C over G), the corrected diversity hump, the
+  misorientation estimate with corrected slopes, and the single-copy check.
+
+## The next cluster run
+
+The intronic script gained `--polarized-out` (2026-11-26): the intronic spectrum
+polarized by both outgroups, which stage 15 needs for the gBGC test. Rerun it,
+then the pipeline after it:
+
+```bash
+cd /home/l338m483/scratch/CUB/CUB_Mguttatus && git pull
+JID=$(OUTGROUPS="JUNG1=data/divergence/intron_outgroup_JUNG1.fa.gz KONZA=data/divergence/intron_outgroup_KONZA.fa.gz" \
+  sbatch --parsable Bash_scripts/run_intronic_twostate.sh \
+    /home/l338m483/scratch/VCF_lines/Lines187.to.IM767v2.1.vcf.gz \
+    data/Mguttatusvar_IM767_887_v2.1.gene.gff3 data/intron_2_allele.csv data/intron_sfs_by_gene.csv)
+sbatch --dependency=afterok:$JID Bash_scripts/run_main_CUB.sh
+```
+
+Check the intronic log for `Writing data/intron_polarized_sfs.csv (... polarized
+segregating sites ...)`, then `results/run/stage_timings.tsv` (all `TRUE`) and
+`results/run/key_numbers.tsv`.
+
+## Tests
+
+```bash
+Rscript tests/test_pipeline_static.R       # seconds: parse, every call resolves, packages, no titles
+Rscript tests/test_wright_core.R           # Wright Q, pi, inversion, exact fixed-difference prediction
+Rscript tests/test_sfs_slope_simulation.R  # ~2 min: SFS slope recovers S, ignores mutation bias, misorientation
+python3 tests/test_intronic_polarized.py   # synthetic VCF: --polarized-out counts, strands, outputs unchanged
+Rscript tests/compare_results.R <results_A> <results_B> [report.tsv]   # two runs, file by file
+```
+
+## Stages and what the manuscript takes from each
+
+| Stage | Former section | Manuscript items (output in `results/`) |
+|---|---|---|
+| 00 setup | 1-2 | packages, modules, globals, plant preferred-codon table |
+| 01 data | 3 | CDS, codon counts, expression (`Expression_Profiles_Summary.csv`) |
+| 02 CUB metrics, CDC | 4-5 | Fig 1 (`codon_usage_barplot.pdf`, `pr2_plot.pdf`); Fig S1 (`neutrality_plot.pdf`, `enc_plot.pdf`); Table S1 (G-test) |
+| 03 CDC vs expression | 5.5-6 | Fig 2 (`GAM_Interaction_Predictions_CDC.pdf`); Fig S4 (`CDC_detrended_Medians_CI.pdf`) |
+| 04 CAI | 7 | Fig S2 (`CAI_by_expression_group_Median_CI.pdf`) |
+| 05 optimal codons, tRNA | 8.2 | Fig 3 (`codon_share_expression_regimes.pdf`); Fig 6 (`trna_supply_vs_preference.pdf`); Fig S7 (`preferred_codon_regime_contrast.pdf`) |
+| 06 Wright, drift barrier | 8.3.4-8.3.5 | Fig 5A (`Drift_barrier_distribution.pdf`); `Wright_per_gene_S_Wright.csv`; handoff for `supplementary_anacoda.R` (Fig 5B, Fig S6, Table S5) |
+| 07 GO, top genes | 8.4-8.5 | Tables S2-S3 (`Go_enrichment_selection_S_Wright.csv`, `Top_genes_strong_selection_S_Wright.csv`) |
+| 08 ordination | 10 | Fig S5 (`CA_preference_biplot.pdf`, `PCA_preference_biplot.pdf`) |
+| 09 comparative plants | 9 | Fig 4 (`plant_codon_preference_comparison_colored.pdf`) |
+| 10 tRNA correlation | 11 | cited correlation (`tRNA_analysis_copynumber/`, `aa_trna_sanity_check/`) |
+| 11 diversity by expression | 12.1-12.1b-bis | Fig 7A (`figure_panels/Fig7A_*`); recombination control |
+| 12 polymorphism partition | 12.1c | Fig S8 (`figure_panels/FigS_polymorphism_partition_two_class.pdf`) |
+| 13 intron controls | 12.1e-12.1h | Fig 7B; Fig S13; Table S6 (`pi_4fold_over_intron_by_S.csv`) |
+| 14 divergence | 12.1i | Fig 7C-D; Figs S9-S12, S14; Table S7 (`divergence_0fold_4fold_intron_by_expression.csv`) |
+| 15 selection vs mutation | 12.1j-12.1k | reframe: `FigS_sfs_selection_slopes_by_*`, `FigS_composition_mutation_selection_by_*`, `FigS_two_force_composition_by_expression`, `FigS_diversity_hump_corrected`, `FigS_sfs_slopes_4fold_vs_intron_by_*` (the gBGC test), and the tables listed in the stage |
+| 16 preferred frequency | 12.2-12.3 | Fig S3 (`Preferred_Mean_preferred_freq_Partial_Effect.pdf`) |
+| 17 hump by compartment | 14 | the former "hump" claim; superseded by stage 15 (b), see below |
+
+Not produced by the pipeline: Table 1 (intron and intergenic nucleotide
+frequencies, an AnaCoDa input), Table S4 (sequencing replicates) and Table S8
+(glossary). `pipeline/exploratory/codon_site_gams_by_ending.R` (the former
+Section 16) is not run: it used the AnaCoDa-era preferred codons, its C- vs
+G-ending split has no meaning now that every four-fold call is C-ending, and the
+manuscript does not cite it.
+
+## Open items for the manuscript
+
+- **Section 14's hump test** (paired t-test over chromosomes of GC-segregating
+  vs AT-only 4-fold minus intron diversity) compares site classes whose neutral
+  diversity differs anyway. The corrected check (stage 15 b) finds the effect of
+  selection on 4-fold diversity cannot be isolated empirically; the Results
+  claim must follow it.
+- **Supplementary Figure 3** changes with the corrected preferred-codon
+  frequency (`preferred_frequency_new_vs_AnaCoDa_file.csv` records old vs new).
+- **SFS slopes** are inflated by misoriented sites when mutation is AT-biased
+  (2% misorientation turns S = 1 into a slope of 1.5 in the simulation test).
+  Report them next to the slopes corrected at the estimated rate
+  (`outgroup_disagreement_and_misorientation.csv`,
+  `sfs_direction_slopes_misorientation.csv`).
+- CDC p-values and everything bootstrapped change once at the Monte Carlo level
+  (per-gene and per-stage seeds); re-check cited intervals against the new run.

@@ -1,3 +1,11 @@
+## EXPLORATORY, not run by main_CUB.R (moved out of the pipeline 2026-11-26).
+## Former Section 16 of main_CUB.R. It reads data/all_chromosomes.codon_frequencies_preferred.txt,
+## whose preferred codons are AnaCoDa's (Val GTG; Arg AGG and Ser AGC for the four-fold CGN/TCN
+## codons) and whose Preferred_Freq counts missing genotypes as non-preferred; its C- vs
+## G-ending split has no meaning now that all eight four-fold calls are C-ending, and the
+## manuscript does not cite it. To revive it, rebuild Preferred_Freq with
+## src/preferred_frequency.R. Needs integrated_data from a checkpoint (after stage 16).
+
 ## 16) GAM models for codon-based analysis ----
 ## _____________________________________________________________________________
 

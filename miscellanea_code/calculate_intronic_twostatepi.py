@@ -343,7 +343,7 @@ def in_mask(mask, chrom, pos1):
 
 def process_line(line, intervals, gene_strand, min_called, stats, sfs, tally,
                  target_chrom=None, masks=None, mstats=None, outgroups=None,
-                 min_called_outgroup=0):
+                 min_called_outgroup=0, pol=None, polarize=None):
     if line.startswith('#'):
         return
     f = line.split('\t', 5)
@@ -441,6 +441,37 @@ def process_line(line, intervals, gene_strand, min_called, stats, sfs, tally,
                 mrec = mstats[name][gene_id] = [0] * N_FIELDS_OUT
             add_site(mrec, k_c, k_g, n, het_total)
             add_divergence(mrec, b, ref, alt, invariant, ref_hom, alt_hom, k_c, n)
+    # Polarized spectrum (--polarized-out): the ancestral base is the one both
+    # outgroups carry; it must be one of the bases the lines carry. Counts
+    # ('S', gene, anc, der, n, k_derived) for biallelic segregating sites and
+    # ('A', gene, anc) for every polarizable site, monomorphic ones included
+    # (the denominators of per-site mutation rates).
+    if polarize and pol is not None and n >= min_called_outgroup:
+        bases = []
+        for name in polarize:
+            t = outgroups[name].get(chrom)
+            if t is None or pos > len(t):
+                return
+            b = _TRACK_BASES.get(t[pos - 1])
+            if b is None:
+                return
+            bases.append(COMPLEMENT[b] if gene_strand.get(gene_id, '+') == '-' else b)
+        if bases[0] != bases[1]:
+            return
+        anc = bases[0]
+        if invariant or alt_hom == 0 or ref_hom == 0:
+            mono = alt if (not invariant and ref_hom == 0) else ref
+            if anc == mono:
+                pol[('A', gene_id, anc)] += 1
+            return
+        if anc == ref:
+            der, k_der = alt, alt_hom
+        elif anc == alt:
+            der, k_der = ref, ref_hom
+        else:
+            return                                   # outgroups carry a third base
+        pol[('A', gene_id, anc)] += 1
+        pol[('S', gene_id, anc, der, n, k_der)] += 1
 
 
 # ---------------------------------------------------------------------------
@@ -451,22 +482,24 @@ WORKER = {}
 
 
 def worker_init(intervals, gene_strand, min_called, target_chrom, masks=None, outgroups=None,
-                min_called_outgroup=0):
+                min_called_outgroup=0, polarize=None):
     WORKER.update(intervals=intervals, gene_strand=gene_strand,
                   min_called=min_called, target_chrom=target_chrom, masks=masks or {},
-                  outgroups=outgroups or {}, min_called_outgroup=min_called_outgroup)
+                  outgroups=outgroups or {}, min_called_outgroup=min_called_outgroup,
+                  polarize=polarize)
 
 
 def process_batch(lines):
     stats, sfs = {}, defaultdict(int)
     tally = dict.fromkeys(TALLY_KEYS, 0)
     mstats = {name: {} for name in list(WORKER['masks']) + list(WORKER['outgroups'])}
+    pol = defaultdict(int)
     for line in lines:
         process_line(line, WORKER['intervals'], WORKER['gene_strand'],
                      WORKER['min_called'], stats, sfs, tally, WORKER['target_chrom'],
                      WORKER['masks'], mstats, WORKER['outgroups'],
-                     WORKER.get('min_called_outgroup', 0))
-    return stats, dict(sfs), tally, mstats
+                     WORKER.get('min_called_outgroup', 0), pol, WORKER.get('polarize'))
+    return stats, dict(sfs), tally, mstats, dict(pol)
 
 
 def _merge_stats(stats, p_stats):
@@ -480,8 +513,10 @@ def _merge_stats(stats, p_stats):
 
 
 def merge_into(acc, part):
-    stats, sfs, tally, mstats = acc
-    p_stats, p_sfs, p_tally, p_mstats = part
+    stats, sfs, tally, mstats, pol = acc
+    p_stats, p_sfs, p_tally, p_mstats, p_pol = part
+    for key, c in p_pol.items():
+        pol[key] += c
     _merge_stats(stats, p_stats)
     for key, c in p_sfs.items():
         sfs[key] += c
@@ -493,16 +528,16 @@ def merge_into(acc, part):
 
 def process_vcf(vcf_file, intervals, gene_strand, min_called, target_chrom=None,
                 buffer_bytes=16 * 1024 * 1024, workers=1, batch_size=20000, masks=None,
-                outgroups=None, min_called_outgroup=0):
+                outgroups=None, min_called_outgroup=0, polarize=None):
     masks = masks or {}
     outgroups = outgroups or {}
     acc = ({}, defaultdict(int), dict.fromkeys(TALLY_KEYS, 0),
-           {name: {} for name in list(masks) + list(outgroups)})
+           {name: {} for name in list(masks) + list(outgroups)}, defaultdict(int))
     line_count = 0
 
     if workers <= 1:
         worker_init(intervals, gene_strand, min_called, target_chrom, masks, outgroups,
-                    min_called_outgroup)
+                    min_called_outgroup, polarize)
         batch = []
         with open(vcf_file, buffering=buffer_bytes) as fh:
             for line in fh:
@@ -523,7 +558,7 @@ def process_vcf(vcf_file, intervals, gene_strand, min_called, target_chrom=None,
     with multiprocessing.Pool(processes=workers, initializer=worker_init,
                               initargs=(intervals, gene_strand, min_called,
                                         target_chrom, masks, outgroups,
-                                        min_called_outgroup)) as pool:
+                                        min_called_outgroup, polarize)) as pool:
         pending, batch = [], []
         with open(vcf_file, buffering=buffer_bytes) as fh:
             for line in fh:
@@ -567,6 +602,17 @@ def write_gene_table(stats, path, buffer_bytes, outgroup=False):
                          if outgroup else "") + "\n")
 
 
+def write_polarized(pol, path, buffer_bytes):
+    """Polarized intronic spectrum and the ancestral-site composition, one CSV:
+    Kind=S rows Gene,anc,der,n,k,count; Kind=A rows Gene,anc,,,,sites."""
+    with open(path, 'w', buffering=buffer_bytes) as out:
+        out.write("Kind,Gene,anc,der,n,k,count\n")
+        for key in sorted(k for k in pol if k[0] == 'A'):
+            out.write(f"A,{key[1]},{key[2]},,,,{pol[key]}\n")
+        for key in sorted(k for k in pol if k[0] == 'S'):
+            out.write(f"S,{key[1]},{key[2]},{key[3]},{key[4]},{key[5]},{pol[key]}\n")
+
+
 def write_sfs(sfs, path, buffer_bytes):
     with open(path, 'w', buffering=buffer_bytes) as out:
         out.write("Gene,System,n,k,count\n")
@@ -605,6 +651,13 @@ def main():
                          "(intron_outgroup_<NAME>.fa.gz): writes <output stem>_<NAME>.csv "
                          "over the sites the outgroup aligns, with fixed-difference "
                          "counts. Repeatable; shares the one VCF pass.")
+    ap.add_argument('--polarized-out', default=None, metavar='CSV',
+                    help="Also write the intronic spectrum polarized by two outgroups "
+                         "(ancestral base = the base both carry; sites with >= "
+                         "--min-called-outgroup lines) and the ancestral-site composition, "
+                         "for SFS-direction slopes and rare-variant mutation rates in introns")
+    ap.add_argument('--polarize-with', default='JUNG1,KONZA', metavar='A,B',
+                    help="The two --outgroup names used by --polarized-out (default JUNG1,KONZA)")
     ap.add_argument('--allow-variants-only', action='store_true',
                     help="Skip the invariant-site check (results are then NOT per-site)")
     args = ap.parse_args()
@@ -635,13 +688,19 @@ def main():
         n_bp = sum(len(t) - t.count(b'-') for t in outgroups[name].values())
         print(f"  outgroup {name}: {n_bp:,} aligned intronic bp from {path}", file=sys.stderr)
 
+    polarize = None
+    if args.polarized_out:
+        polarize = tuple(args.polarize_with.split(','))
+        missing = [nm for nm in polarize if nm not in outgroups]
+        if len(polarize) != 2 or missing:
+            sys.exit(f"ERROR: --polarized-out needs --outgroup tracks named {args.polarize_with}")
     print(f"Processing VCF: {args.vcf_file}  (min_called = {args.min_called}; "
           f"outgroup tables: {args.min_called_outgroup})", file=sys.stderr)
-    (stats, sfs, tally, mstats), n_lines = process_vcf(
+    (stats, sfs, tally, mstats, pol), n_lines = process_vcf(
         args.vcf_file, intervals, gene_strand, args.min_called,
         target_chrom=args.chrom, buffer_bytes=buffer_bytes,
         workers=max(1, args.workers), batch_size=max(1000, args.batch_size), masks=masks,
-        outgroups=outgroups, min_called_outgroup=args.min_called_outgroup)
+        outgroups=outgroups, min_called_outgroup=args.min_called_outgroup, polarize=polarize)
 
     used = tally['used']
     inv_share = tally['used_invariant'] / used if used else 0.0
@@ -686,6 +745,12 @@ def main():
             print(f"  {name}: divergence {sum(r[D_SUBREF] for r in ms.values()) / nd:.4f} "
                   f"by reference, {sum(r[D_FIX] for r in ms.values()) / nd:.4f} fixed",
                   file=sys.stderr)
+    if polarize:
+        n_seg = sum(c for k, c in pol.items() if k[0] == 'S')
+        n_anc = sum(c for k, c in pol.items() if k[0] == 'A')
+        print(f"Writing {args.polarized_out} ({n_anc:,} polarizable sites, {n_seg:,} polarized "
+              f"segregating sites; ancestral base = {' = '.join(polarize)})", file=sys.stderr)
+        write_polarized(pol, args.polarized_out, buffer_bytes)
     print("Done.", file=sys.stderr)
 
 

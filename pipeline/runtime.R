@@ -29,6 +29,7 @@
 ##' ____________________________________________________________________________
 
 cub_seed_base <- 1998L
+.cub_setup_objects <- character()
 
 ## Strict mode (default): a missing required input stops the run.
 cub_strict <- function() !identical(Sys.getenv("CUB_STRICT", "1"), "0")
@@ -38,6 +39,18 @@ cub_require <- function(ok, what) {
   if (cub_strict()) stop("[strict] ", what, " (CUB_STRICT=0 runs without it)", call. = FALSE)
   warning(what, call. = FALSE)
   invisible(FALSE)
+}
+
+## Numbers the manuscript cites, one row each, appended to
+## results/run/key_numbers.tsv by the stage that computes them.
+cub_report <- function(key, value, lo = NA_real_, hi = NA_real_, note = "") {
+  f <- file.path("results", "run", "key_numbers.tsv")
+  row <- data.frame(stage = Sys.getenv("CUB_STAGE", NA_character_), key = key,
+                    value = signif(value, 6), lo = signif(lo, 6), hi = signif(hi, 6),
+                    note = note, stringsAsFactors = FALSE)
+  utils::write.table(row, f, sep = "\t", quote = FALSE, row.names = FALSE,
+                     col.names = !file.exists(f), append = file.exists(f))
+  invisible(value)
 }
 
 .pipeline_dir   <- "pipeline"
@@ -115,6 +128,10 @@ pipeline_stages <- function() {
   objs <- .checkpoint_objects(id)
   if (is.null(objs)) return(invisible(NULL))
   objs <- objs[vapply(objs, exists, logical(1), envir = globalenv(), inherits = FALSE)]
+  ## Never checkpoint what stage 00 defines (the src/ functions and globals): it
+  ## reruns on every resume, and a saved copy would overwrite a fix made to
+  ## src/ since the checkpoint was written.
+  objs <- setdiff(objs, .cub_setup_objects)
   dir.create(.checkpoint_dir, showWarnings = FALSE, recursive = TRUE)
   env <- mget(objs, envir = globalenv())
   ## The RNG state travels with the checkpoint, so a resumed run continues the
@@ -161,6 +178,13 @@ run_pipeline <- function(args = character()) {
                sprintf("slurm_job\t%s", Sys.getenv("SLURM_JOB_ID", "none"))),
              file.path(.run_dir, "run_info.tsv"))
   .write_tsv(.input_manifest(), file.path(.run_dir, "input_manifest.tsv"))
+  ## key numbers of the stages run now replace their rows from an earlier run
+  kn <- file.path(.run_dir, "key_numbers.tsv")
+  if (file.exists(kn)) {
+    old <- utils::read.delim(kn, colClasses = c(stage = "character"), stringsAsFactors = FALSE)
+    old <- old[!old$stage %in% sel, , drop = FALSE]
+    if (nrow(old)) .write_tsv(old, kn) else file.remove(kn)
+  }
 
   timings <- data.frame()
   snaps <- list()
@@ -173,6 +197,7 @@ run_pipeline <- function(args = character()) {
       .load_checkpoint(st$id[match(id, st$id) - 1L])
     message(sprintf("\n[pipeline] ==== stage %s: %s ====", id, row$name))
     if (id != "00" && !opt$seed_stream) set.seed(cub_seed_base + as.integer(id))
+    Sys.setenv(CUB_STAGE = id)
     t0 <- proc.time()[["elapsed"]]
     gc(reset = TRUE)
     ok <- tryCatch({
@@ -197,7 +222,8 @@ run_pipeline <- function(args = character()) {
       snaps[[id]] <- .snapshot(id)
       .write_tsv(do.call(rbind, snaps), file.path(.run_dir, "stage_objects.tsv"))
     }
-    if (opt$checkpoints) .save_checkpoint(id)
+    if (id == "00") .cub_setup_objects <<- ls(globalenv(), all.names = TRUE)
+    if (opt$checkpoints && id != "00") .save_checkpoint(id)
     prev <- id
   }
   if (file.exists(file.path(.run_dir, "FAILED.tsv"))) file.remove(file.path(.run_dir, "FAILED.tsv"))

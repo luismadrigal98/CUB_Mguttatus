@@ -596,3 +596,73 @@ plot_hump_check <- function(tab, system = "C") {
     theme_custom() + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5),
                                     legend.box = "vertical")
 }
+
+intron_polarized_sites <- function(polarized_file, genes = NULL) {
+  #' The intronic spectrum polarized by both outgroups
+  #' (calculate_intronic_twostatepi.py --polarized-out), in the shape
+  #' polarise_fourfold() returns, so sfs_direction_slopes() and
+  #' sfs_slopes_misorientation() apply unchanged: one row per segregating site
+  #' (Gene, anc, der, daf). Attribute "ancestral_sites": polarizable sites per
+  #' gene and ancestral base, monomorphic ones included.
+  x <- data.table::fread(polarized_file, colClasses = list(character = c("Kind", "Gene", "anc", "der")))
+  if (!is.null(genes)) x <- x[Gene %chin% genes]
+  s <- x[Kind == "S"]
+  pol <- s[rep(seq_len(nrow(s)), count), .(Gene, anc, der, daf = k / n, n, k)]
+  data.table::setattr(pol, "ancestral_sites", x[Kind == "A", .(Gene, anc, sites = count)])
+  pol[]
+}
+
+intron_rare_mutation_bias <- function(ipol, meta, by = c("S", "expression"), rare_max = 0.05,
+                                      n_boot = 500L, seed = 13L) {
+  #' Rare-variant mutation log-odds in introns, per group: m_C = ln(rate W->C /
+  #' rate C->W) and m_G, the same quantities decompose_composition() computes at
+  #' 4-fold sites, per ancestral site. If the gene-level rise of the 4-fold m
+  #' with S is a property of the genes' mutational input it appears here too.
+  #' Denominators: polarizable intronic sites whose lines carry the ancestral
+  #' base (the 4-fold version also counts sites fixed for another base, which
+  #' shifts the level of m slightly but not its trend).
+  by <- match.arg(by); set.seed(seed)
+  anc <- merge(attr(ipol, "ancestral_sites"), .groups(meta, by), by = "Gene")
+  a <- data.table::dcast(anc, Gene + grp ~ anc, value.var = "sites", fun.aggregate = sum, fill = 0)
+  for (b in .acgt) if (!b %in% names(a)) a[, (b) := 0]
+  r <- merge(ipol[daf <= rare_max], .groups(meta, by), by = "Gene")
+  rc <- r[, .(WC = sum(anc %chin% c("A", "T") & der == "C"), CW = sum(anc == "C" & der %chin% c("A", "T")),
+              WG = sum(anc %chin% c("A", "T") & der == "G"), GW = sum(anc == "G" & der %chin% c("A", "T"))),
+          by = Gene]
+  g <- merge(a, rc, by = "Gene", all.x = TRUE)
+  for (v in c("WC", "CW", "WG", "GW")) g[is.na(get(v)), (v) := 0L]
+  st <- function(s) {
+    S <- function(v) sum(s[[v]])
+    c(m_C = log((S("WC") / (S("A") + S("T"))) / (S("CW") / S("C"))),
+      m_G = log((S("WG") / (S("A") + S("T"))) / (S("GW") / S("G"))))
+  }
+  lv <- levels(droplevels(g$grp))
+  out <- data.table::rbindlist(lapply(lv, function(k) {
+    s <- g[grp == k]; e <- st(s); b <- replicate(n_boot, st(s[sample.int(nrow(s), nrow(s), TRUE)]))
+    data.table::data.table(grouping = by, group = k, genes = nrow(s), stat = names(e), est = e,
+                           lo = apply(b, 1, stats::quantile, 0.025, na.rm = TRUE),
+                           hi = apply(b, 1, stats::quantile, 0.975, na.rm = TRUE))
+  }))
+  out[, group := factor(group, levels = lv)]
+  out[]
+}
+
+plot_sfs_slopes_4fold_vs_intron <- function(tab) {
+  #' The SFS-direction slopes of 4-fold sites and of the introns of the same
+  #' genes, one panel per direction pair. gBGC acts on both site classes;
+  #' selection on codon usage only on the 4-fold sites.
+  suppressPackageStartupMessages(require(ggplot2))
+  d <- data.table::as.data.table(tab)
+  d[, x := as.numeric(group) + data.table::fifelse(site_class == "4-fold sites", -0.06, 0.06)]
+  ggplot(d, aes(x, slope, colour = site_class)) +
+    geom_hline(yintercept = 0, linetype = "dashed", colour = "grey55", linewidth = 0.4) +
+    geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.06, linewidth = 0.45) +
+    geom_line(linewidth = 0.5) + geom_point(size = 1.8) +
+    facet_wrap(~ pair, nrow = 1) +
+    scale_x_continuous(breaks = seq_along(levels(d$group)), labels = levels(d$group)) +
+    scale_colour_manual(values = c("4-fold sites" = "#1F78B4", "Introns, same genes" = "#7F7F7F"), name = NULL) +
+    labs(x = if (d$grouping[1] == "S") expression(S[Wright] * " bin") else
+           expression("Expression level category (log"[10] * ")"),
+         y = "Selection from the unfolded spectrum (slope)") +
+    theme_custom() + theme(legend.position = "top", axis.text.x = element_text(angle = 45, hjust = 1))
+}

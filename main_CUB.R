@@ -5,7 +5,8 @@
 ##' section, run in order in one R session by pipeline/runtime.R. Until
 ##' 2026-11-26 it was a single 4,244-line script, preserved verbatim at
 ##' archive/main_CUB_monolith_2026-11-26.R; the stage files concatenate back to
-##' it exactly (tests/test_stage_split.R).
+##' it exactly when first split (tests/test_pipeline_static.R reports how much
+##' of each stage is still verbatim). See pipeline/README.md.
 ##'
 ##' Usage (from the repository root):
 ##'   Rscript main_CUB.R                 # every stage

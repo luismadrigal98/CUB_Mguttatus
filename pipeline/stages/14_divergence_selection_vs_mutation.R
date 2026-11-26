@@ -166,6 +166,8 @@ if (file.exists(div_sites) && file.exists(div_intr)) {
     t_exact[[tx]] <- fit_t_exact(1 - exp(-(U_ctrl + V_ctrl) * attr(a, "t")[["t"]]), U_ctrl, V_ctrl)
     cat(sprintf("[12.1i] %s: exact-model divergence time t = %.2f (closed two-genome form %.2f)\n",
                 tx, t_exact[[tx]], attr(a, "t")[["t"]]))
+    cub_report(sprintf("%s divergence time t (exact fixed-difference model)", tx), t_exact[[tx]])
+    cub_report(sprintf("%s 4-fold divergence, fixed differences", tx), attr(gf, "overlap")[["fixed"]])
     # Fixed differences: use ratio_nonC only (its ratio_intron would mix fixed
     # 4-fold counts with reference-based intronic ones).
     div_turn[[tx]] <- data.table::data.table(
