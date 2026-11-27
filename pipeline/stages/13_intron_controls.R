@@ -37,7 +37,13 @@ V_ctrl <- V_gene_calib
 
 control_meta <- data.table::as.data.table(msd_data)[
   , .(Gene = sub("^MgIM767\\.", "", Gene_name), Mean_Log10_Exp,
-      S = S_Wright_signed, Q4 = Q_pref_base, n4 = N_4fold_sites, pi4 = pi_2allele)]
+      S = S_Wright_signed, Q4 = Q_pref_base, n4 = N_4fold_sites, pi4 = pi_2allele,
+      S_local, Q0_local, n_intron_local)]
+# The same genes on the S_local axis (stage 06): S is each gene's S at its own
+# intronic mutation bias, Q0 that bias, so the S-binned tests read Wright at each
+# bin's own bias. Only genes with their own intronic estimate.
+control_meta_local <- control_meta[n_intron_local > 0 & is.finite(S_local),
+                                   .(Gene, Mean_Log10_Exp, S = S_local, Q0 = Q0_local, Q4, n4, pi4)]
 
 # The polarisation below takes C as the preferred base of every four-fold family.
 # That is this study's result (Section 8.2); stop if a rerun changes it.

@@ -123,6 +123,7 @@ if (file.exists(div_sites) && file.exists(div_intr)) {
   # table and for the intronic yardstick, which has no per-site polymorphism.
   div_raw <- list(); div_turn <- list(); div_turn_ref <- list(); div_comp <- list()
   div_robust <- list(); part_scaled <- NULL; div_abs <- list(); div_count <- list()
+  div_turn_local <- list(); div_comp_local <- list()
   t_exact <- list()
   # Fixed 0-fold differences: per-site outgroup bases (divergence_by_gene.py from
   # 2026-11-18) joined to the lines' codon counts at 0-fold positions.
@@ -178,6 +179,11 @@ if (file.exists(div_sites) && file.exists(div_intr)) {
     # of the neutral rate, against Wright's pi(S) and K(S).
     div_comp[[tx]] <- data.table::data.table(
       Outgroup = tx, pi_d_components_by_S(gf, control_meta, U = U_ctrl, V = V_ctrl))
+    # The same two tests on the S_local axis (each gene's own mutation bias).
+    div_turn_local[[tx]] <- data.table::data.table(
+      Outgroup = tx, divergence_turnover_by_S(gf, control_meta_local, U = U_ctrl, V = V_ctrl, t = t_exact[[tx]]))
+    div_comp_local[[tx]] <- data.table::data.table(
+      Outgroup = tx, pi_d_components_by_S(gf, control_meta_local, U = U_ctrl, V = V_ctrl))
     # Referee 2's partition: both classes rise at the top because the neutral
     # rate does; per unit of it, only the preferred/unpreferred class recovers.
     if (tx == "JUNG1")
@@ -207,6 +213,24 @@ if (file.exists(div_sites) && file.exists(div_intr)) {
     div_turn_ref <- data.table::rbindlist(div_turn_ref); div_comp <- data.table::rbindlist(div_comp)
     div_robust <- data.table::rbindlist(div_robust)
     data.table::fwrite(div_robust, "./results/divergence_turnover_robustness.csv")
+    # Fig 7C and 7D on the S_local axis
+    div_turn_local <- data.table::rbindlist(div_turn_local); div_comp_local <- data.table::rbindlist(div_comp_local)
+    data.table::fwrite(div_turn_local, "./results/divergence_turnover_fixed_by_S_local.csv")
+    data.table::fwrite(div_comp_local, "./results/pi_and_divergence_by_S_local_components.csv")
+    print(div_turn_local[, .(Outgroup, Sbin, n_genes, mean_S = round(mean_S, 2), Q0 = round(Q0_bin, 3),
+                             vs_AGT = round(ratio_nonC, 3), CI = sprintf("[%.3f, %.3f]", lo_nonC, hi_nonC),
+                             Wright = round(Wright_exact, 3))])
+    save_figure_panel(plot_divergence_turnover(div_turn_local[Outgroup == "JUNG1"],
+                                               check = div_turn_local[Outgroup == "KONZA"]) +
+                        labs(x = expression(S[local] * " (bin mean)")),
+                      "FigS_divergence_turnover_by_S_local", width = 6.5, height = 5)
+    save_figure_panel(plot_pi_d_components(div_comp_local[Outgroup == "JUNG1"]) +
+                        labs(x = expression(S[local] * " (bin mean)")),
+                      "FigS_pi_and_divergence_by_S_local", width = 10, height = 5)
+    for (i in which(div_turn_local$Outgroup == "JUNG1"))
+      cub_report(sprintf("S_local turnover (JUNG1, fixed) %s", div_turn_local$Sbin[i]),
+                 div_turn_local$ratio_nonC[i], div_turn_local$lo_nonC[i], div_turn_local$hi_nonC[i],
+                 note = sprintf("Wright exact %.3f", div_turn_local$Wright_exact[i]))
     print(div_robust[Sbin %in% c("[0.5,0.75)", "[1,1.5)"),
                      .(Outgroup, variant, Sbin, S = round(S, 2), turnover = round(turnover, 3),
                        CI = sprintf("[%.3f, %.3f]", lo, hi), Wright = round(Wright, 3),
@@ -307,7 +331,7 @@ if (file.exists(div_sites) && file.exists(div_intr)) {
 
   }
   rm(div_zero, div_raw, div_turn, div_turn_ref, div_comp, div_robust, part_scaled, div_abs, div_count,
-     zf_file, zf_gene); gc()
+     zf_file, zf_gene, div_turn_local, div_comp_local); gc()
   # t_exact, div_taxa and div_sites_tab stay for stage 15 (selection vs mutation).
   rm(pd_S, pd_E, pd_genes, pd_dbl, dbl_strata, g4, j, tabs, masked, tx, sq, w)
 } else {

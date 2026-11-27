@@ -239,6 +239,7 @@ after_stage	object
 03	Gene_name
 03	genetic_code_dna_long
 03	geom_boxplot
+03	geom_hline
 03	geom_violin
 03	ggplot
 03	ggsave
@@ -373,6 +374,7 @@ after_stage	object
 04	Gene
 04	Gene_name
 04	genetic_code_dna_long
+04	geom_hline
 04	ggplot
 04	ggsave
 04	group_by
@@ -516,6 +518,7 @@ after_stage	object
 05	Gene
 05	Gene_name
 05	genetic_code_dna_long
+05	geom_hline
 05	ggplot
 05	ggsave
 05	group_by
@@ -567,6 +570,7 @@ after_stage	object
 05	r.sq
 05	rbind
 05	read.table
+05	rename
 05	residuals
 05	rm
 05	rowSums
@@ -629,6 +633,7 @@ after_stage	object
 06	as.data.table
 06	as.formula
 06	as.matrix
+06	attr
 06	betar
 06	bin_sw
 06	bind_rows
@@ -642,6 +647,7 @@ after_stage	object
 06	cohens_d_calc
 06	colnames
 06	confounder_model_gam
+06	cor
 06	cub_report
 06	cub_require
 06	cub_results
@@ -677,6 +683,7 @@ after_stage	object
 06	Gene
 06	Gene_name
 06	genetic_code_dna_long
+06	geom_point
 06	geom_vline
 06	ggplot
 06	ggsave
@@ -696,6 +703,7 @@ after_stage	object
 06	left_join
 06	length
 06	list
+06	local
 06	log10
 06	logical
 06	m
@@ -712,6 +720,8 @@ after_stage	object
 06	mutate
 06	n
 06	N_4fold_sites
+06	n_intron
+06	n_intron_local
 06	n_outlier_genes
 06	n_sites
 06	na.exclude
@@ -739,7 +749,9 @@ after_stage	object
 06	print
 06	pull
 06	Q_pref_base
+06	Q0_local
 06	quantile
+06	quantity
 06	r.sq
 06	rbind
 06	read.table
@@ -748,7 +760,9 @@ after_stage	object
 06	s
 06	S
 06	S_BARRIER
+06	S_local
 06	S_Wright_signed
+06	save_figure_panel
 06	saveRDS
 06	scale_color_manual
 06	scale_fill_manual
@@ -766,6 +780,7 @@ after_stage	object
 06	stat_summary
 06	stats
 06	stop
+06	sub
 06	substr
 06	sum
 06	summarise
@@ -823,6 +838,7 @@ after_stage	object
 07	as.data.table
 07	as.formula
 07	as.matrix
+07	attr
 07	betar
 07	bin_sw
 07	bind_rows
@@ -836,6 +852,7 @@ after_stage	object
 07	cohens_d_calc
 07	colnames
 07	confounder_model_gam
+07	cor
 07	cub_report
 07	cub_require
 07	cub_results
@@ -887,6 +904,7 @@ after_stage	object
 07	left_join
 07	length
 07	list
+07	local
 07	log
 07	log10
 07	logical
@@ -903,6 +921,8 @@ after_stage	object
 07	mutate
 07	n
 07	N_4fold_sites
+07	n_intron
+07	n_intron_local
 07	n_sites
 07	na.exclude
 07	names
@@ -928,7 +948,9 @@ after_stage	object
 07	print
 07	pull
 07	Q_pref_base
+07	Q0_local
 07	quantile
+07	quantity
 07	r.sq
 07	rbind
 07	read.table
@@ -938,8 +960,10 @@ after_stage	object
 07	s
 07	S
 07	S_BARRIER
+07	S_local
 07	S_Wright_signed
 07	sapply
+07	save_figure_panel
 07	scale_color_manual
 07	scale_fill_manual
 07	scale_size_continuous
@@ -1014,6 +1038,7 @@ after_stage	object
 08	Amino_Acid
 08	arrange
 08	as.data.table
+08	attr
 08	betar
 08	bin_sw
 08	bind_rows
@@ -1027,6 +1052,7 @@ after_stage	object
 08	cohens_d_calc
 08	colnames
 08	confounder_model_gam
+08	cor
 08	cub_report
 08	cub_require
 08	d
@@ -1076,6 +1102,7 @@ after_stage	object
 08	left_join
 08	length
 08	list
+08	local
 08	log
 08	log10
 08	logical
@@ -1092,6 +1119,8 @@ after_stage	object
 08	mutate
 08	n
 08	N_4fold_sites
+08	n_intron
+08	n_intron_local
 08	n_sites
 08	na.exclude
 08	names
@@ -1113,6 +1142,8 @@ after_stage	object
 08	print
 08	pull
 08	Q_pref_base
+08	Q0_local
+08	quantity
 08	r.sq
 08	rbind
 08	read.table
@@ -1122,8 +1153,10 @@ after_stage	object
 08	s
 08	S
 08	S_BARRIER
+08	S_local
 08	S_Wright_signed
 08	sapply
+08	save_figure_panel
 08	scale_color_manual
 08	scale_fill_manual
 08	scale_size_continuous
@@ -1195,6 +1228,7 @@ after_stage	object
 09	all
 09	arrange
 09	as.data.table
+09	attr
 09	betar
 09	bin_sw
 09	bind_rows
@@ -1205,6 +1239,7 @@ after_stage	object
 09	codon_usage
 09	cohens_d_calc
 09	confounder_model_gam
+09	cor
 09	cub_report
 09	cub_require
 09	d
@@ -1253,6 +1288,7 @@ after_stage	object
 09	left_join
 09	length
 09	list
+09	local
 09	log
 09	log10
 09	logical
@@ -1268,6 +1304,8 @@ after_stage	object
 09	mutate
 09	n
 09	N_4fold_sites
+09	n_intron
+09	n_intron_local
 09	n_sites
 09	na.exclude
 09	na.omit
@@ -1288,6 +1326,8 @@ after_stage	object
 09	print
 09	pull
 09	Q_pref_base
+09	Q0_local
+09	quantity
 09	r.sq
 09	rbind
 09	read.table
@@ -1297,7 +1337,9 @@ after_stage	object
 09	s
 09	S
 09	S_BARRIER
+09	S_local
 09	S_Wright_signed
+09	save_figure_panel
 09	scale_color_manual
 09	scale_fill_manual
 09	scale_size_continuous
@@ -1368,6 +1410,7 @@ after_stage	object
 10	all
 10	arrange
 10	as.data.table
+10	attr
 10	betar
 10	bin_sw
 10	bind_rows
@@ -1377,6 +1420,7 @@ after_stage	object
 10	check_intron_two_allele
 10	cohens_d_calc
 10	confounder_model_gam
+10	cor
 10	cub_report
 10	cub_require
 10	d
@@ -1425,6 +1469,7 @@ after_stage	object
 10	left_join
 10	length
 10	list
+10	local
 10	log
 10	log10
 10	logical
@@ -1440,6 +1485,8 @@ after_stage	object
 10	mutate
 10	n
 10	N_4fold_sites
+10	n_intron
+10	n_intron_local
 10	n_sites
 10	na.exclude
 10	na.omit
@@ -1460,6 +1507,8 @@ after_stage	object
 10	print
 10	pull
 10	Q_pref_base
+10	Q0_local
+10	quantity
 10	r.sq
 10	rbind
 10	read.table
@@ -1469,7 +1518,9 @@ after_stage	object
 10	s
 10	S
 10	S_BARRIER
+10	S_local
 10	S_Wright_signed
+10	save_figure_panel
 10	scale_color_manual
 10	scale_fill_manual
 10	scale_size_continuous
@@ -1549,6 +1600,7 @@ after_stage	object
 11	CI_lo
 11	cohens_d_calc
 11	confounder_model_gam
+11	cor
 11	cub_report
 11	cub_require
 11	d
@@ -1600,6 +1652,7 @@ after_stage	object
 11	length
 11	list
 11	lo
+11	local
 11	log
 11	log10
 11	logical
@@ -1619,6 +1672,8 @@ after_stage	object
 11	n
 11	N_4fold_sites
 11	n_genes
+11	n_intron
+11	n_intron_local
 11	n_sites
 11	na.exclude
 11	na.omit
@@ -1640,6 +1695,8 @@ after_stage	object
 11	print
 11	pull
 11	Q_pref_base
+11	Q0_local
+11	quantity
 11	r.sq
 11	rbind
 11	read.table
@@ -1649,6 +1706,7 @@ after_stage	object
 11	round
 11	s
 11	S
+11	S_local
 11	S_Wright_signed
 11	save_figure_panel
 11	scale_color_manual
@@ -1725,6 +1783,7 @@ after_stage	object
 12	CI_lo
 12	cohens_d_calc
 12	confounder_model_gam
+12	cor
 12	cub_report
 12	cub_require
 12	d
@@ -1777,6 +1836,7 @@ after_stage	object
 12	length
 12	list
 12	lo
+12	local
 12	log
 12	log10
 12	logical
@@ -1795,6 +1855,8 @@ after_stage	object
 12	n
 12	N_4fold_sites
 12	n_genes
+12	n_intron
+12	n_intron_local
 12	n_seg
 12	n_sites
 12	na.exclude
@@ -1818,6 +1880,8 @@ after_stage	object
 12	print
 12	pull
 12	Q_pref_base
+12	Q0_local
+12	quantity
 12	r
 12	r.sq
 12	rbind
@@ -1829,6 +1893,7 @@ after_stage	object
 12	round
 12	s
 12	S
+12	S_local
 12	S_Wright_signed
 12	save_figure_panel
 12	scale_color_manual
@@ -1907,6 +1972,7 @@ after_stage	object
 13	confounder_model_gam
 13	control_breaks
 13	control_meta
+13	control_meta_local
 13	cor
 13	cub_report
 13	cub_require
@@ -1969,6 +2035,7 @@ after_stage	object
 13	length
 13	list
 13	lo
+13	local
 13	log
 13	log10
 13	logical
@@ -1984,6 +2051,7 @@ after_stage	object
 13	mutate
 13	n
 13	n_genes
+13	n_intron
 13	n_sites
 13	na.exclude
 13	na.omit
@@ -2004,6 +2072,7 @@ after_stage	object
 13	preferred_detection
 13	print
 13	pull
+13	quantity
 13	r.sq
 13	rbind
 13	rbindlist
@@ -2090,6 +2159,7 @@ after_stage	object
 14	confounder_model_gam
 14	control_breaks
 14	control_meta
+14	control_meta_local
 14	cor
 14	cub_report
 14	cub_require
@@ -2148,6 +2218,7 @@ after_stage	object
 14	left_join
 14	length
 14	lo
+14	local
 14	log
 14	log10
 14	max
@@ -2177,6 +2248,7 @@ after_stage	object
 14	preferred_detection
 14	print
 14	pull
+14	quantity
 14	r.sq
 14	rbind
 14	rbindlist
@@ -2186,6 +2258,7 @@ after_stage	object
 14	rng_state_controls
 14	round
 14	s
+14	S
 14	save_figure_panel
 14	scale_color_manual
 14	scale_fill_manual
@@ -2218,6 +2291,7 @@ after_stage	object
 14	U_ctrl
 14	uniqueN
 14	V_ctrl
+14	which
 14	with
 14	z
 15	-

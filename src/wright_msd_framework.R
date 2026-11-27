@@ -401,3 +401,47 @@ plot_S_wright_by_expression <- function(tab, barrier = 1, title = NULL) {
     theme_custom()
   (pA + labs(tag = "A")) / (pB + labs(tag = "B"))
 }
+
+# ---------------------------------------------------------------------------
+# Gene-specific mutation bias: S_local (2026-11-27)
+# ---------------------------------------------------------------------------
+
+local_mutation_bias <- function(intron_two, genes, U, V, min_sites = 200L) {
+  #' Each gene's neutral C content from its own introns, shrunk toward the
+  #' genome-wide value by empirical Bayes, as the gene's own mutation bias.
+  #'
+  #' S_Wright uses one U, V for every gene, so a gene's estimate carries the
+  #' difference between its own mutation bias and the genome's (in the weak-
+  #' mutation limit exactly ln(V_g/U_g) - ln(V/U); formal/wright_checks,
+  #' theorem shat_global_error). Here U + V stays the genome-wide value (the
+  #' mutation RATE barely moves S) and the split comes from the gene:
+  #'   V_g = (U + V) Q0_g,  U_g = (U + V) (1 - Q0_g).
+  #' Q0_g = (n_g q_g + k Q0) / (n_g + k), with q_g the intronic C content over
+  #' n_g sites, Q0 = V / (U + V), and k = Q0 (1 - Q0) / tau^2, where tau^2 is the
+  #' between-gene variance of intronic C content left after subtracting the
+  #' binomial sampling variance (method of moments over genes with >= min_sites
+  #' sites). Genes with fewer sites, or none, get Q0 and so S_local = S_Wright.
+  #' Caveat for interpretation: intronic composition carries whatever acts on
+  #' introns too (GC-biased gene conversion, splice-signal constraint), so the S
+  #' inverted at Q0_g measures the force on 4-fold sites beyond what the introns
+  #' of the same gene carry.
+  #' @param intron_two data/intron_2_allele.csv as a table (Gene, n_sites, q_pref_C).
+  #' @param genes gene ids as in intron_two ("01G000100").
+  #' @return data.table(Gene, n_intron, q_intron, Q0_local, U_local, V_local);
+  #'   attributes "k" (prior weight in sites), "tau" and "Q0".
+  it <- data.table::as.data.table(intron_two)[, .(Gene, n = n_sites, q = q_pref_C)]
+  Q0 <- V / (U + V)
+  use <- it[n >= min_sites & is.finite(q)]
+  v_obs  <- stats::var(use$q)
+  v_samp <- mean(use$q * (1 - use$q) / use$n)
+  tau2 <- max(v_obs - v_samp, 0)
+  k <- if (tau2 > 0) Q0 * (1 - Q0) / tau2 else Inf
+  out <- merge(data.table::data.table(Gene = genes), it, by = "Gene", all.x = TRUE)
+  out[, ok := !is.na(n) & n >= min_sites & is.finite(q)]
+  out[, Q0_local := data.table::fifelse(ok, if (is.finite(k)) (n * q + k * Q0) / (n + k) else Q0, Q0)]
+  out[, `:=`(n_intron = data.table::fifelse(ok, as.numeric(n), 0), q_intron = data.table::fifelse(ok, q, NA_real_),
+             U_local = (U + V) * (1 - Q0_local), V_local = (U + V) * Q0_local)]
+  out <- out[, .(Gene, n_intron, q_intron, Q0_local, U_local, V_local)]
+  data.table::setattr(out, "k", k); data.table::setattr(out, "tau", sqrt(tau2)); data.table::setattr(out, "Q0", Q0)
+  out[]
+}

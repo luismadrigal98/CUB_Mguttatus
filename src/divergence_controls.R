@@ -218,12 +218,12 @@ plot_pi_over_d_by_S <- function(tab, check = NULL, title = NULL) {
                   width = 0.04, linewidth = 0.5) +
     geom_point(data = d, aes(x = x, y = pd_rel, colour = Sequence, shape = Sequence,
                              fill = interaction(Sequence, Outgroup)), size = 2.4, stroke = 0.9) +
-    scale_colour_manual(values = .seq_pal, name = NULL) +
-    scale_shape_manual(values = c("4-fold sites" = 21, "Introns, same genes" = 24), name = NULL) +
+    scale_colour_manual(values = .seq_pal, name = NULL, guide = guide_legend(order = 1)) +
+    scale_shape_manual(values = c("4-fold sites" = 21, "Introns, same genes" = 24), name = NULL, guide = guide_legend(order = 1)) +
     scale_fill_manual(values = c("4-fold sites.JUNG1" = "#3B7DD8", "Introns, same genes.JUNG1" = "grey35",
                                  "4-fold sites.KONZA" = "white", "Introns, same genes.KONZA" = "white"),
                       guide = "none") +
-    scale_linetype_manual(values = c("Selection (Wright), 4-fold" = "solid"), name = NULL) +
+    scale_linetype_manual(values = c("Selection (Wright), 4-fold" = "solid"), name = NULL, guide = guide_legend(order = 2)) +
     labs(x = expression(S[Wright] * " (bin mean)"),
          y = expression(pi / d * ", relative to " * S == 0), title = title) +
     theme_custom() +
@@ -333,8 +333,8 @@ plot_pi_d_double_ratio <- function(tab, check = NULL, title = NULL) {
     scale_shape_manual(values = c(JUNG1 = 16, KONZA = 1), drop = TRUE,
                        labels = c(JUNG1 = expression(italic("M. jungermannioides")),
                                   KONZA = expression(italic("M. glabratus"))),
-                       name = "Outgroup") +
-    scale_linetype_manual(values = c("Selection (Wright)" = "solid"), name = NULL) +
+                       name = "Outgroup", guide = guide_legend(order = 1)) +
+    scale_linetype_manual(values = c("Selection (Wright)" = "solid"), name = NULL, guide = guide_legend(order = 2)) +
     labs(x = expression(S[Wright] * " (bin mean)"),
          y = expression((pi / d)["4-fold"] / (pi / d)["intron"] * ", relative to " * S == 0),
          title = title) +
@@ -489,6 +489,22 @@ divergence_raw_by_expression <- function(gd, meta, bin_width = 0.2, bulk_max = 1
   tab[]
 }
 
+.meta_S <- function(meta) {
+  # Gene, S and, on the S_local axis, Q0 (each gene's own neutral C content).
+  m <- data.table::as.data.table(meta)
+  m[, intersect(c("Gene", "S", "Q0"), names(m)), with = FALSE]
+}
+
+.bin_bias <- function(g, idx, U, V) {
+  # Mutation bias per S bin for the Wright predictions: the genome-wide U, V,
+  # or, with a Q0 column, U + V split at the bin's site-weighted mean Q0.
+  th <- U + V
+  q0 <- if ("Q0" %in% names(g))
+    vapply(idx, function(i) sum(g$Q0[i] * g$n4[i]) / sum(g$n4[i]), numeric(1)) else
+    rep(V / th, length(idx))
+  list(U = th * (1 - q0), V = th * q0, local = "Q0" %in% names(g))
+}
+
 divergence_turnover_by_S <- function(gd, meta, U, V,
                                      S_breaks = c(-Inf, 0, 0.25, 0.5, 0.75, 1, 1.5, 2, Inf),
                                      min_sites = 20L, n_boot = 2000L, seed = 1L, t = NULL) {
@@ -506,8 +522,10 @@ divergence_turnover_by_S <- function(gd, meta, U, V,
   #' Mutation, in any form shared with the yardstick: 1. Wright:
   #' f(-S) (V e^S + U) / (U + V). Raw C/non-C divergence relative to S = 0, and
   #' Wright's K(S) / K(0), are returned alongside.
+  #' With a Q0 column in meta (the S_local axis) each bin's predictions use its
+  #' own mutation bias: U + V split at the bin's mean Q0.
   set.seed(seed)
-  g <- merge(data.table::as.data.table(gd), meta[, .(Gene, S)], by = "Gene")
+  g <- merge(data.table::as.data.table(gd), .meta_S(meta), by = "Gene")
   g <- g[is.finite(S) & n4 >= min_sites]
   g[, hasI := !is.na(nI) & nI >= min_sites & is.finite(QI)]
   g[, Sbin := cut(S, S_breaks, right = FALSE)]
@@ -541,22 +559,28 @@ divergence_turnover_by_S <- function(gd, meta, U, V,
   comp <- function(a, b) vapply(idx, function(i) sm(a, i) / sm(b, i), numeric(1))
   # Exact prediction for fixed differences (see wright_fixed_divergence_exact),
   # scaled to the same interpolated S = 0 reference as the data.
+  bb <- .bin_bias(g, idx, U, V)
   ex <- if (is.null(t)) rep(NA_real_, length(mS)) else {
-    r <- vapply(mS, function(s) wright_fixed_per_opportunity_exact(s, t, U, V), numeric(1))
+    r <- vapply(seq_along(mS), function(k) wright_fixed_per_opportunity_exact(mS[k], t, bb$U[k], bb$V[k]),
+                numeric(1))
     r / ((1 - w0) * r[1] + w0 * r[2]) }
+  K_pred <- if (bb$local) {
+    kk <- wright_substitution_rate(mS, bb$U, bb$V); kk / ((1 - w0) * kk[1] + w0 * kk[2])
+  } else wright_substitution_rate(mS, U, V) / wright_substitution_rate(0, U, V)
   data.table::data.table(
     Sbin = bins, n_genes = lengths(idx), n_genes_intron = vapply(idx, function(i) sum(g$hasI[i]), 1L),
     mean_S = mS, Q4_ref = comp("C4_ref", "n4"), Q4_out = comp("C4_out", "n4"),
     G_share_nonC = comp("rG", "nN"),
     d4C_rel = est["d4C", ] / ref["d4C"], dIC_rel = est["dIC", ] / ref["dIC"],
-    Wright_K = wright_substitution_rate(mS, U, V) / wright_substitution_rate(0, U, V),
+    Wright_K = K_pred,
     turnover_C = est["tC", ] / ref["tC"], turnover_nonC = est["tN", ] / ref["tN"],
     turnover_intron = est["tI", ] / ref["tI"],
     ratio_nonC = est["rN", ] / ref["rN"], lo_nonC = q("rN", 0.025), hi_nonC = q("rN", 0.975),
     P_nonC = pv("rN"),
     ratio_intron = est["rI", ] / ref["rI"], lo_intron = q("rI", 0.025), hi_intron = q("rI", 0.975),
     P_intron = pv("rI"),
-    Wright_turnover = f(-mS) * (V * exp(mS) + U) / (U + V), Wright_exact = ex)
+    Wright_turnover = f(-mS) * (bb$V * exp(mS) + bb$U) / (bb$U + bb$V), Wright_exact = ex,
+    Q0_bin = bb$V / (bb$U + bb$V))
 }
 
 plot_divergence_turnover <- function(tab, check = NULL, yardstick = c("nonC", "intron"),
@@ -609,8 +633,8 @@ plot_divergence_turnover <- function(tab, check = NULL, yardstick = c("nonC", "i
     scale_shape_manual(values = c(JUNG1 = 16, KONZA = 1), drop = TRUE,
                        labels = c(JUNG1 = expression(italic("M. jungermannioides")),
                                   KONZA = expression(italic("M. glabratus"))),
-                       name = "Outgroup") +
-    scale_linetype_manual(values = lt, name = NULL) +
+                       name = "Outgroup", guide = guide_legend(order = 1)) +
+    scale_linetype_manual(values = lt, name = NULL, guide = guide_legend(order = 2)) +
     labs(x = expression(S[Wright] * " (bin mean)"), y = ylab, title = title) +
     theme_custom() +
     theme(axis.text.x = element_text(angle = 0, hjust = 0.5),
@@ -641,8 +665,11 @@ pi_d_components_by_S <- function(gf, meta, U, V,
   #' divergence as t K(S) with t set so that t K(0) equals the observed fixed
   #' divergence at S = 0 (the time cancels in every relative quantity).
   #' @param gf divergence_per_gene(..., pop_sites = ) output (fixed differences).
+  #' With a Q0 column in meta (the S_local axis) each bin's predictions use its
+  #' own mutation bias (U + V split at the bin's mean Q0), scaled to the same
+  #' interpolated S = 0 reference as the data.
   set.seed(seed)
-  g <- merge(data.table::as.data.table(gf), meta[, .(Gene, S)], by = "Gene")
+  g <- merge(data.table::as.data.table(gf), .meta_S(meta), by = "Gene")
   g <- g[is.finite(S) & n4 >= min_sites]
   g[, Sbin := cut(S, S_breaks, right = FALSE)]
   st <- function(i) {
@@ -659,12 +686,23 @@ pi_d_components_by_S <- function(gf, meta, U, V,
   bt   <- replicate(n_boot, sapply(idx, function(i) st(i[sample.int(length(i), length(i), TRUE)])))
   rel  <- sweep(bt, c(1, 3), (1 - w0) * bt[, "[-Inf,0)", ] + w0 * bt[, "[0,0.25)", ], "/")
   q    <- function(k, p) apply(rel[k, , , drop = FALSE], 2, stats::quantile, p, na.rm = TRUE)
-  t_sc <- ref["d"] / wright_substitution_rate(0, U, V)
-  out <- data.table::data.table(Sbin = bins, n_genes = lengths(idx), mean_S = mS,
-    pi = est["pi", ], pi_Wright = wright_pi_2allele(mS, U, V),
-    d = est["d", ], d_Wright = t_sc * wright_substitution_rate(mS, U, V),
-    Wright_pi_rel = wright_pi_2allele(mS, U, V) / wright_pi_2allele(0, U, V),
-    Wright_d_rel = wright_substitution_rate(mS, U, V) / wright_substitution_rate(0, U, V))
+  bb <- .bin_bias(g, idx, U, V)
+  if (!bb$local) {
+    t_sc <- ref["d"] / wright_substitution_rate(0, U, V)
+    out <- data.table::data.table(Sbin = bins, n_genes = lengths(idx), mean_S = mS,
+      pi = est["pi", ], pi_Wright = wright_pi_2allele(mS, U, V),
+      d = est["d", ], d_Wright = t_sc * wright_substitution_rate(mS, U, V),
+      Wright_pi_rel = wright_pi_2allele(mS, U, V) / wright_pi_2allele(0, U, V),
+      Wright_d_rel = wright_substitution_rate(mS, U, V) / wright_substitution_rate(0, U, V))
+  } else {
+    pW <- vapply(seq_along(mS), function(k) wright_pi_2allele(mS[k], bb$U[k], bb$V[k]), numeric(1))
+    kW <- wright_substitution_rate(mS, bb$U, bb$V)
+    sc <- function(v) v / ((1 - w0) * v[1] + w0 * v[2])
+    t_sc <- ref["d"] / ((1 - w0) * kW[1] + w0 * kW[2])
+    out <- data.table::data.table(Sbin = bins, n_genes = lengths(idx), mean_S = mS,
+      pi = est["pi", ], pi_Wright = pW, d = est["d", ], d_Wright = t_sc * kW,
+      Wright_pi_rel = sc(pW), Wright_d_rel = sc(kW), Q0_bin = bb$V / (bb$U + bb$V))
+  }
   out[, Wright_pd_rel := Wright_pi_rel / Wright_d_rel]
   for (k in rownames(est)) {
     out[, (paste0(k, "_rel")) := est[k, ] / ref[k]]
@@ -710,9 +748,9 @@ plot_pi_d_components <- function(tab, title = NULL) {
     geom_point(data = pts, aes(x = x, y = y, colour = series, shape = series),
                size = 2.2, stroke = 0.9) +
     facet_wrap(~ panel, nrow = 1, labeller = label_parsed) +
-    scale_colour_manual(values = cols, name = NULL) +
-    scale_shape_manual(values = shp, name = NULL) +
-    scale_linetype_manual(values = c("Selection (Wright)" = "solid"), name = NULL) +
+    scale_colour_manual(values = cols, name = NULL, guide = guide_legend(order = 1)) +
+    scale_shape_manual(values = shp, name = NULL, guide = guide_legend(order = 1)) +
+    scale_linetype_manual(values = c("Selection (Wright)" = "solid"), name = NULL, guide = guide_legend(order = 2)) +
     labs(x = expression(S[Wright] * " (bin mean)"), y = expression("Relative to " * S == 0),
          title = title) +
     theme_custom() +
@@ -781,12 +819,13 @@ plot_partition_scaled <- function(tab, title = NULL) {
     geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.15, colour = NA) +
     geom_line(aes(y = y, linetype = "Observed / neutral rate"), linewidth = 0.7) +
     geom_point(aes(y = y, shape = Class), size = 2.1) +
-    scale_colour_manual(values = pal, name = NULL) +
-    scale_fill_manual(values = pal, name = NULL) +
-    scale_shape_manual(values = c(16, 17), name = NULL) +
+    scale_colour_manual(values = pal, name = NULL, guide = guide_legend(order = 2)) +
+    scale_fill_manual(values = pal, name = NULL, guide = guide_legend(order = 2)) +
+    scale_shape_manual(values = c(16, 17), name = NULL, guide = guide_legend(order = 2)) +
     scale_linetype_manual(values = c("Observed" = "22", "Observed / neutral rate" = "solid",
                                      "Neutral rate (A/G/T changes)" = "solid"), name = NULL) +
-    guides(linetype = guide_legend(override.aes = list(colour = c("grey50", "grey20", "grey20")))) +
+    guides(linetype = guide_legend(order = 1,
+                                   override.aes = list(colour = c("grey50", "grey20", "grey20")))) +
     scale_x_continuous(breaks = seq(0, max(d$Exp_cat), 0.4)) +
     labs(x = expression("Expression level category (log"[10] * ")"),
          y = "Relative to the bulk", title = title) +
@@ -924,11 +963,18 @@ divergence_turnover_robustness <- function(pop_sites, div_sites, meta, intron_co
   gh <- merge(agg(c("Gene", "half")), qh[, .(Gene, half, S_other)], by = c("Gene", "half"))
   out[[length(out) + 1]] <- run(gh, "S_other", "AGT", "S from the other half of the sites",
                                 at_measured = TRUE)
-  ib <- pm[n_sites >= 200, .(Gene, nIs = n_sites, QIg = q_pref_C)]
-  QIbar <- ib[, sum(QIg * nIs) / sum(nIs)]
-  gl <- merge(gw, ib, by = "Gene")
-  gl[, Q0g := (QIg * nIs + shrink * QIbar) / (nIs + shrink)]
-  gl[, S_local := S - (stats::qlogis(Q0g) - stats::qlogis(V / (U + V)))]
+  mm <- data.table::as.data.table(meta)
+  if (all(c("S_local", "Q0_local", "n_intron_local") %in% names(mm))) {
+    # The pipeline's S_local (stage 06, local_mutation_bias(): empirical-Bayes
+    # shrinkage, full Wright inversion), genes with their own intronic estimate.
+    gl <- merge(gw, mm[n_intron_local > 0 & is.finite(S_local), .(Gene, S_local, Q0g = Q0_local)], by = "Gene")
+  } else {
+    ib <- pm[n_sites >= 200, .(Gene, nIs = n_sites, QIg = q_pref_C)]
+    QIbar <- ib[, sum(QIg * nIs) / sum(nIs)]
+    gl <- merge(gw, ib, by = "Gene")
+    gl[, Q0g := (QIg * nIs + shrink * QIbar) / (nIs + shrink)]
+    gl[, S_local := S - (stats::qlogis(Q0g) - stats::qlogis(V / (U + V)))]
+  }
   out[[length(out) + 1]] <- run(gl, "S_local", "AGT", "S with each gene's intronic mutation bias")
   res <- data.table::rbindlist(out)
   res[, variant := factor(variant, levels = unique(variant))]
@@ -960,9 +1006,10 @@ plot_turnover_robustness <- function(tab, title = NULL) {
     coord_cartesian(ylim = c(0.3, 1.25)) +
     scale_shape_manual(values = c(JUNG1 = 16, KONZA = 1), drop = TRUE,
                        labels = c(JUNG1 = expression(italic("M. jungermannioides")),
-                                  KONZA = expression(italic("M. glabratus"))), name = "Outgroup") +
+                                  KONZA = expression(italic("M. glabratus"))), name = "Outgroup",
+                       guide = guide_legend(order = 2)) +
     scale_linetype_manual(values = c("Selection (Wright)" = "solid", "Mutation bias alone" = "13"),
-                          name = NULL) +
+                          name = NULL, guide = guide_legend(order = 1)) +
     labs(x = expression(S[Wright]),
          y = expression((K["C/non-C"] / K["neutral"])["4-fold"] * ", relative to " * S == 0),
          title = title) +
@@ -1399,9 +1446,12 @@ plot_divergence_absolute <- function(tab, title = NULL) {
     geom_errorbar(data = pts, aes(S, ymin = lo, ymax = hi, colour = k), width = 0.04, linewidth = 0.45) +
     geom_point(data = pts, aes(S, y, colour = k, shape = k), size = 2) +
     facet_wrap(~ p, scales = "free_y", labeller = label_parsed) +
-    scale_colour_manual(values = c(`C/non-C` = pal[["obs"]], `A/G/T (neutral)` = pal[["neu"]]), name = NULL) +
-    scale_shape_manual(values = c(`C/non-C` = 16, `A/G/T (neutral)` = 17), name = NULL) +
-    scale_linetype_manual(values = c(Wright = "solid", `Wright, linear t K(S)` = "22"), name = NULL) +
+    scale_colour_manual(values = c(`C/non-C` = pal[["obs"]], `A/G/T (neutral)` = pal[["neu"]]), name = NULL,
+                        guide = guide_legend(order = 2)) +
+    scale_shape_manual(values = c(`C/non-C` = 16, `A/G/T (neutral)` = 17), name = NULL,
+                       guide = guide_legend(order = 2)) +
+    scale_linetype_manual(values = c(Wright = "solid", `Wright, linear t K(S)` = "22"), name = NULL,
+                          guide = guide_legend(order = 1)) +
     labs(x = expression(S[Wright] ~ "(bin mean)"), y = NULL, title = title) +
     theme_custom() +
     theme(legend.position = "top", axis.text.x = element_text(angle = 0, hjust = 0.5))

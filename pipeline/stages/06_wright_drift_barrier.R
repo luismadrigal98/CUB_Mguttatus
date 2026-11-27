@@ -538,6 +538,57 @@ cat(sprintf(
   100 * mean(msd_data$is_drift, na.rm = TRUE)
 ))
 
+# S_local: the same inversion at each gene's own mutation bias ----
+# S_Wright reads every gene at the genome-wide U, V, so it carries the gene's
+# departure from the genome-wide mutation bias (exactly, in the weak-mutation
+# limit; formal/wright_checks, theorem shat_global_error). Rare variants show
+# that bias rising with S (v/u 0.21 to 0.29), so binning on S_Wright partly
+# sorts genes by mutation bias. S_local keeps U + V and takes the split from the
+# gene's own introns, shrunk by empirical Bayes (src/wright_msd_framework.R,
+# local_mutation_bias()). It is reported next to S_Wright and every S-binned
+# selection test is repeated on it (stages 14-15, suffix _S_local).
+local_bias <- local_mutation_bias(
+  data.table::fread("data/intron_2_allele.csv"),
+  genes = sub("^MgIM767\\.", "", msd_data$Gene_name), U = U_gene_calib, V = V_gene_calib)
+local_bias[, Gene_name := paste0("MgIM767.", Gene)]
+msd_data <- msd_data |>
+  dplyr::select(-tidyselect::any_of(c("Q0_local", "n_intron_local", "S_local"))) |>
+  dplyr::left_join(as.data.frame(local_bias)[, c("Gene_name", "Q0_local", "n_intron")], by = "Gene_name") |>
+  dplyr::rename(n_intron_local = n_intron)
+msd_data$S_local <- vapply(seq_len(nrow(msd_data)), function(i) {
+  q0 <- msd_data$Q0_local[i]
+  tryCatch(wright_invert_Q(msd_data$Q_pref_base[i], U = (U_gene_calib + V_gene_calib) * (1 - q0),
+                           V = (U_gene_calib + V_gene_calib) * q0),
+           error = function(e) NA_real_)
+}, numeric(1))
+local_summary <- data.frame(
+  quantity = c("genes", "genes with intronic bias (>= 200 sites)", "prior weight k (sites)",
+               "between-gene SD of intronic C (tau)", "Q0 genome (V / (U + V))",
+               "Spearman S_Wright vs S_local", "genes S_Wright >= 1", "genes S_local >= 1",
+               "median S_Wright", "median S_local",
+               "Spearman S_Wright vs expression", "Spearman S_local vs expression"),
+  value = c(nrow(msd_data), sum(msd_data$n_intron_local > 0, na.rm = TRUE), attr(local_bias, "k"),
+            attr(local_bias, "tau"), attr(local_bias, "Q0"),
+            stats::cor(msd_data$S_Wright_signed, msd_data$S_local, method = "spearman", use = "complete.obs"),
+            sum(msd_data$S_Wright_signed >= 1, na.rm = TRUE), sum(msd_data$S_local >= 1, na.rm = TRUE),
+            stats::median(msd_data$S_Wright_signed, na.rm = TRUE), stats::median(msd_data$S_local, na.rm = TRUE),
+            stats::cor(msd_data$S_Wright_signed, msd_data$Mean_Log10_Exp, method = "spearman", use = "complete.obs"),
+            stats::cor(msd_data$S_local, msd_data$Mean_Log10_Exp, method = "spearman", use = "complete.obs")))
+write.csv(local_summary, "./results/S_local_summary.csv", row.names = FALSE)
+print(local_summary)
+for (i in seq_len(nrow(local_summary))) cub_report(paste("S_local:", local_summary$quantity[i]), local_summary$value[i])
+p_local <- ggplot(msd_data[is.finite(msd_data$S_local) & msd_data$n_intron_local > 0, ],
+                  aes(S_Wright_signed, S_local)) +
+  geom_hline(yintercept = 1, linetype = "dashed", colour = "grey55", linewidth = 0.4) +
+  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey55", linewidth = 0.4) +
+  geom_abline(slope = 1, intercept = 0, colour = "grey30", linewidth = 0.5) +
+  geom_point(alpha = 0.12, size = 0.5, colour = "#3B7DD8") +
+  labs(x = expression(S[Wright] * " (genome-wide mutation bias)"),
+       y = expression(S[local] * " (each gene's intronic mutation bias)")) +
+  theme_custom() + theme(axis.text.x = element_text(angle = 0, hjust = 0.5))
+save_figure_panel(p_local, "FigS_S_local_vs_S_Wright", width = 5.5, height = 5)
+rm(local_bias, local_summary, p_local)
+
 # Join two-allele pi into msd_data ----
 # pi_2allele (per-gene heterozygosity under the two-allele model) was read
 # during the two-state UV calibration above (Branch B). Join here so it is
@@ -715,7 +766,8 @@ write.csv(
   msd_data |> dplyr::select(Gene_name, Q_pref_base,
                             S_Wright_signed, S_Wright_raw, is_drift,
                             pi_2allele,
-                            Mean_Log10_Exp, Max_Log10_Exp, N_4fold_sites),
+                            Mean_Log10_Exp, Max_Log10_Exp, N_4fold_sites,
+                            Q0_local, n_intron_local, S_local),
   "./results/Wright_per_gene_S_Wright.csv", row.names = FALSE
 )
 

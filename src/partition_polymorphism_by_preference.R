@@ -344,15 +344,16 @@ plot_polymorphism_partition <- function(density_table, total = NULL, title = NUL
     p <- p + geom_line(data = data.table::as.data.table(total),
                        aes(x = Exp_cat, y = pi_total, linetype = "both classes"),
                        inherit.aes = FALSE, colour = "grey45", linewidth = 0.6) +
-      scale_linetype_manual(values = c("both classes" = "22"), name = NULL)
+      scale_linetype_manual(values = c("both classes" = "22"), name = NULL, guide = guide_legend(order = 1))
   if (all(c("ci_low", "ci_high") %in% names(d)))
     p <- p + geom_ribbon(aes(ymin = ci_low, ymax = ci_high),
                          alpha = 0.18, colour = NA)
   p +
     geom_line(linewidth = 0.6) +
     geom_point(size = 2.2) +
-    scale_colour_manual(values = pal) +
-    scale_fill_manual(values = pal) +
+    scale_colour_manual(values = pal, guide = guide_legend(order = 2)) +
+    scale_fill_manual(values = pal, guide = guide_legend(order = 2)) +
+    guides(shape = guide_legend(order = 2)) +
     labs(x = expression("Expression level category (log"[10] * ")"),
          y = expression("Contribution to " * pi * " per 4-fold site"),
          colour = NULL, fill = NULL, shape = NULL, title = title) +

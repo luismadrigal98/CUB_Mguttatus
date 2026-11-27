@@ -64,6 +64,11 @@ resumed run reproduces an uninterrupted one.
 - **No figure titles.** `theme_custom()` blanks titles and subtitles; the stage
   code no longer sets them. Counts that were in the Fig 5A subtitle are printed
   to the log for the legend.
+- **Stable legends.** With two legends and no explicit order, ggplot2 breaks the
+  tie with a hash that varies between runs, so legend rows swapped from one run to
+  the next. The divergence and partition plots now set `guide_legend(order = )`;
+  verified pixel-identical to the published panels. Set it in any new plot with
+  more than one legend.
 - **g:Profiler.** Each GO result is saved with its query, background and
   g:Profiler version, and reused only if the service is unreachable and the
   gene lists are identical.

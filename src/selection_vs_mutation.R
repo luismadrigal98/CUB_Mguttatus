@@ -302,7 +302,8 @@ plot_decomposition <- function(tab) {
 }
 
 two_force_composition <- function(pol, meta, intron_comp, n_boot = 500L, seed = 7L,
-                                  trough = c(1.4, 2.0), top_min = 2.4) {
+                                  trough = c(1.4, 2.0), top_min = 2.4,
+                                  baseline = c("genome", "gene"), min_intron_sites = 200L) {
   #' Selection for C and for G separately: log-odds of C and of G against W
   #' (A+T) at 4-fold sites (mean line frequencies), minus the intronic log-odds
   #' (genome-wide intron baseline). S_C is C over W, S_G is G over W, C_over_G
@@ -313,6 +314,11 @@ two_force_composition <- function(pol, meta, intron_comp, n_boot = 500L, seed = 
   #' genes within the group.
   #' Attribute "top_minus_trough": each quantity at expression >= top_min minus
   #' its value through the trough (expression in `trough`), gene bootstrap.
+  #' baseline = "gene": each group's baseline is the intronic composition of its
+  #' own genes (genes with >= min_intron_sites intronic sites only), so a
+  #' mutation bias that differs between groups of genes cancels group by group
+  #' instead of being read as selection.
+  baseline <- match.arg(baseline)
   set.seed(seed)
   ic <- data.table::fread(intron_comp)
   c0 <- ic[, sum(q_pref_C * n_sites) / sum(n_sites)]; g0 <- ic[, sum(q_pref_G * n_sites) / sum(n_sites)]
@@ -321,7 +327,12 @@ two_force_composition <- function(pol, meta, intron_comp, n_boot = 500L, seed = 
   g <- merge(g, data.table::as.data.table(meta)[, .(Gene, S, E = Mean_Log10_Exp)], by = "Gene")[
     n4 >= 20 & is.finite(S) & is.finite(E)]
   g[, W := n4 - C - G]
+  if (baseline == "gene") {
+    g <- merge(g, ic[n_sites >= min_intron_sites, .(Gene, nI = n_sites, cI = q_pref_C * n_sites,
+                                                     gI = q_pref_G * n_sites)], by = "Gene")
+  }
   agg <- function(s) { C <- sum(s$C); G <- sum(s$G); W <- sum(s$W)
+    if (baseline == "gene") { c0 <- sum(s$cI) / sum(s$nI); g0 <- sum(s$gI) / sum(s$nI); w0 <- 1 - c0 - g0 }
     c(S_C = log(C / W) - log(c0 / w0), S_G = log(G / W) - log(g0 / w0), C_over_G = log(C / G) - log(c0 / g0)) }
   g[, `:=`(Sbin = cut(S, c(-Inf, 0, 0.25, 0.5, 0.75, 1, 1.5, 2, Inf), right = FALSE),
            Ecat = pmin(round(round(E / 0.2) * 0.2, 1), 2.6))]
@@ -330,7 +341,7 @@ two_force_composition <- function(pol, meta, intron_comp, n_boot = 500L, seed = 
     data.table::rbindlist(lapply(lv, function(k) {
       s <- g[get(grp_col) == k]
       e <- agg(s); b <- replicate(n_boot, agg(s[sample.int(nrow(s), nrow(s), TRUE)]))
-      data.table::data.table(grouping = grouping, group = as.character(k), genes = nrow(s),
+      data.table::data.table(grouping = grouping, baseline = baseline, group = as.character(k), genes = nrow(s),
                              stat = names(e), est = e,
                              lo = apply(b, 1, stats::quantile, 0.025), hi = apply(b, 1, stats::quantile, 0.975))
     }))
@@ -665,4 +676,40 @@ plot_sfs_slopes_4fold_vs_intron <- function(tab) {
            expression("Expression level category (log"[10] * ")"),
          y = "Selection from the unfolded spectrum (slope)") +
     theme_custom() + theme(legend.position = "top", axis.text.x = element_text(angle = 45, hjust = 1))
+}
+
+
+mutation_cycle_ratio <- function(pol, meta, by = c("S", "expression"), rare_max = 0.05,
+                                 n_boot = 500L, seed = 17L) {
+  #' Is mutation among the three classes W (A+T), C and G reversible? The
+  #' two-force decomposition reads ln(C/W) = m_C + S_C and ln(G/W) = m_G + S_G at
+  #' equilibrium. That holds exactly (weak mutation) only if the mutation rates
+  #' satisfy Kolmogorov's cycle condition, mu_WC mu_CG mu_GW = mu_CW mu_GC mu_WG
+  #' (formal/wright_checks, theorems on the three-class chain); otherwise the
+  #' C <-> G flux shifts both log-odds. Rates per ancestral site from rare
+  #' polarized variants (DAF <= rare_max), log cycle ratio
+  #'   ln[(r_WC r_CG r_GW) / (r_CW r_GC r_WG)],
+  #' 0 under reversibility, by group with a gene bootstrap.
+  by <- match.arg(by); set.seed(seed)
+  x <- merge(data.table::as.data.table(pol), .groups(meta, by), by = "Gene")
+  x[, rare := !is.na(der) & daf <= rare_max]
+  g <- x[, .(aW = sum(anc %chin% c("A", "T")), aC = sum(anc == "C", na.rm = TRUE), aG = sum(anc == "G", na.rm = TRUE),
+             WC = sum(rare & anc %chin% c("A", "T") & der == "C"), CW = sum(rare & anc == "C" & der %chin% c("A", "T")),
+             WG = sum(rare & anc %chin% c("A", "T") & der == "G"), GW = sum(rare & anc == "G" & der %chin% c("A", "T")),
+             CG = sum(rare & anc == "C" & der == "G"), GC = sum(rare & anc == "G" & der == "C")),
+         by = .(Gene, grp)]
+  st <- function(s) {
+    S <- function(v) sum(s[[v]])
+    r <- c(WC = S("WC") / S("aW"), CW = S("CW") / S("aC"), WG = S("WG") / S("aW"),
+           GW = S("GW") / S("aG"), CG = S("CG") / S("aC"), GC = S("GC") / S("aG"))
+    c(r, log_cycle = log(r[["WC"]] * r[["CG"]] * r[["GW"]] / (r[["CW"]] * r[["GC"]] * r[["WG"]])))
+  }
+  lv <- c(levels(droplevels(g$grp)), "all genes")
+  out <- data.table::rbindlist(lapply(lv, function(k) {
+    s <- if (k == "all genes") g else g[grp == k]
+    e <- st(s); b <- replicate(n_boot, st(s[sample.int(nrow(s), nrow(s), TRUE)])[["log_cycle"]])
+    data.table::data.table(grouping = by, group = k, genes = nrow(s), t(e),
+                           lo = stats::quantile(b, 0.025, na.rm = TRUE), hi = stats::quantile(b, 0.975, na.rm = TRUE))
+  }))
+  out[]
 }

@@ -136,10 +136,41 @@ if (exists("div_sites_tab") && exists("t_exact") && length(t_exact) > 0) {
                         paste0("FigS_sfs_slopes_4fold_vs_intron_by_", gb), width = 11, height = 4.6)
     rm(ipol, isl, isl_eps, imut, both, gb)
   }
+
+  # (f) Gene-specific mutation bias (2026-11-27). Three ways the analyses stop
+  #     assuming one mutation bias for every gene:
+  #     - the two-force contrasts against each group's own intronic composition;
+  #     - the selection tests binned on S_local (stage 06), not S_Wright;
+  #     - the reversibility of mutation among C, G and A+T, on which the
+  #       two-force decomposition rests (Kolmogorov's cycle condition).
+  tf_gene <- two_force_composition(pol, control_meta, "data/intron_2_allele.csv", baseline = "gene")
+  data.table::fwrite(tf_gene, "./results/two_force_composition_gene_baseline.csv")
+  data.table::fwrite(attr(tf_gene, "top_minus_trough"), "./results/two_force_top_minus_trough_gene_baseline.csv")
+  with(attr(tf_gene, "top_minus_trough"), for (i in seq_along(stat)) {
+    cat(sprintf("[12.1k] gene-baseline top minus trough: %-8s %+.2f [%+.2f, %+.2f]\n", stat[i], est[i], lo[i], hi[i]))
+    cub_report(sprintf("two-force %s, top minus trough, each group's own intronic baseline", stat[i]),
+               est[i], lo[i], hi[i])
+  })
+  sl_local <- sfs_direction_slopes(pol, control_meta_local, "S")
+  dc_local <- decompose_composition(pol, control_meta_local, "data/intron_2_allele.csv", "S")
+  tf_local <- two_force_composition(pol, control_meta_local, "data/intron_2_allele.csv")[grouping == "S"]
+  data.table::fwrite(sl_local, "./results/sfs_direction_slopes_by_S_local.csv")
+  data.table::fwrite(dc_local, "./results/composition_mutation_selection_decomposition_by_S_local.csv")
+  data.table::fwrite(tf_local, "./results/two_force_composition_by_S_local.csv")
+  save_figure_panel(plot_sfs_slopes(sl_local) + labs(x = expression(S[local] * " bin")),
+                    "FigS_sfs_selection_slopes_by_S_local", width = 7, height = 4.8)
+  cyc <- rbind(mutation_cycle_ratio(pol, control_meta, "S"), mutation_cycle_ratio(pol, control_meta, "expression"))
+  data.table::fwrite(cyc, "./results/mutation_cycle_ratio.csv")
+  print(cyc[, .(grouping, group, genes, log_cycle = round(log_cycle, 3), CI = sprintf("[%.3f, %.3f]", lo, hi))])
+  cub_report("log cycle ratio of rare-variant mutation (W->C->G->W), all genes",
+             cyc[grouping == "S" & group == "all genes"]$log_cycle,
+             cyc[grouping == "S" & group == "all genes"]$lo, cyc[grouping == "S" & group == "all genes"]$hi,
+             note = "0 = reversible; the two-force decomposition is exact only then")
+  rm(tf_gene, sl_local, dc_local, tf_local, cyc)
   rm(ipol_file, pol, tf, hc, pol_err, sl_eps, sc, sv_slopes)
 }
 
-rm(list = intersect(c("t_exact", "div_taxa", "div_sites_tab"), ls()))
+rm(list = intersect(c("t_exact", "div_taxa", "div_sites_tab", "control_meta_local"), ls()))
 rm(fourfold_sites, shape_genes, shape_by_cat, sfs_contrasts, sfs_theta_ratio, sfs_S_fit,
    intron_ref_comp, intron_comp_use, gene_q, comp_by_cat, comp_changes,
    pi_shared_uptick, control_breaks, intron_two, intron_ok, control_meta,
