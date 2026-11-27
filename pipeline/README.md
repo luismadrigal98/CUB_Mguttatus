@@ -77,6 +77,31 @@ resumed run reproduces an uninterrupted one.
   (C over A+T, G over A+T, C over G), the corrected diversity hump, the
   misorientation estimate with corrected slopes, and the single-copy check.
 
+## Gene-specific mutation bias (2026-11-27)
+
+S_Wright reads every gene at the genome-wide U, V. A gene whose own bias differs
+gets an S that is off by the difference in bias log-odds (exactly, in the
+weak-mutation limit; `formal/wright_checks`, `shat_global_error`). The rare
+variants show that bias rising with S, so S_Wright stretches the S axis (in
+`tests/test_local_bias.R`, a bias trend of that size gives S_Wright a slope of
+1.16 on the true S; S_local 1.01).
+
+| Where | What |
+|---|---|
+| stage 06 | `S_local`: each gene's S at its own intronic C content (empirical-Bayes shrinkage, `local_mutation_bias()`), U + V kept. Columns `Q0_local`, `n_intron_local`, `S_local` in `Wright_per_gene_S_Wright.csv`; `S_local_summary.csv`; `FigS_S_local_vs_S_Wright` |
+| stage 14 | Fig 7C and 7D on the S_local axis, Wright read at each bin's own bias (`divergence_turnover_fixed_by_S_local.csv`, `pi_and_divergence_by_S_local_components.csv`, `FigS_*_by_S_local`); the Fig S11 local-bias panel uses the same S_local |
+| stage 15 | SFS slopes, decomposition and two-force by S_local; two-force against each group's own intronic baseline; `mutation_cycle_ratio.csv`, the reversibility of mutation among C, G and A+T that the two-force decomposition assumes (log cycle ratio 0) |
+
+S_local subtracts what the introns of the same gene carry, gBGC and splice
+constraint included, so it measures the force specific to 4-fold sites.
+
+The algebra is machine-checked (`formal/wright_checks/WrightChecks/Relaxed.lean`):
+the S offset; pooled SFS odds = (sum of mutation weights ratio) x e^(S x) whatever
+the genes' mutation weights; the misorientation inversion and the exact
+condition under which misorientation inflates the slope; detailed balance in the
+three-class chain holding iff Kolmogorov's cycle condition. `formal/numeric_crosscheck.R`
+checks the R functions against these forms (58 checks).
+
 ## The next cluster run
 
 The intronic script gained `--polarized-out` (2026-11-26): the intronic spectrum
@@ -103,6 +128,9 @@ Rscript tests/test_pipeline_static.R       # seconds: parse, every call resolves
 Rscript tests/test_wright_core.R           # Wright Q, pi, inversion, exact fixed-difference prediction
 Rscript tests/test_sfs_slope_simulation.R  # ~2 min: SFS slope recovers S, ignores mutation bias, misorientation
 python3 tests/test_intronic_polarized.py   # synthetic VCF: --polarized-out counts, strands, outputs unchanged
+Rscript tests/test_local_bias.R            # S_local recovers S when mutation bias varies with S
+Rscript formal/numeric_crosscheck.R        # R code against the Lean-proved closed forms
+(cd formal/wright_checks && lake build)    # the proofs (Lean 4 + Mathlib in ~/.elan)
 Rscript tests/compare_results.R <results_A> <results_B> [report.tsv]   # two runs, file by file
 ```
 
