@@ -74,5 +74,22 @@ ok4 <- nrow(ip) == nrow(p4) && abs(slope_of(ip) - slope_of(p4)) < 1e-8 &&
 cat(sprintf("(4) intronic reader round trip: %d sites, slope %.3f (direct %.3f): %s\n",
             nrow(ip), slope_of(ip), slope_of(p4), ok4))
 
-if (!(ok1 && ok2 && ok3 && ok4)) stop("SFS slope simulation test FAILED")
+# (5) McDonald-Kreitman (Akashi) table: fixed differences drawn with the
+# substitution odds (theta_f / theta_u) e^S, polymorphisms from the PRF. Expect a
+# positive fixation excess L for S > 0, L ~ 0 at S = 0, and the fixed class on the
+# polymorphism line at x = 1 (dev ~ 0) whatever the mutation bias.
+ak <- rbindlist(lapply(c(0, 1), function(s0) rbindlist(lapply(c(log(0.2), 0), function(lb) {
+  pp <- simulate_pol(s0, lb)
+  nfix <- 60000L; pf <- exp(lb) * exp(s0) / (exp(lb) * exp(s0) + 1)
+  fav <- runif(nfix) < pf
+  fx <- data.table(Gene = sprintf("g%04d", sample.int(2000, nfix, TRUE)),
+                   anc = ifelse(fav, "A", "C"), der = ifelse(fav, "C", "A"))
+  r <- akashi_test(pp, fx, meta, "S", n_boot = 20L)[pair == "W->C"]
+  data.table(S = s0, bias = round(exp(lb), 2), L = r$L, dev = r$dev)
+}))))
+print(ak[, lapply(.SD, function(z) round(z, 3))])
+ok5 <- ak[S == 0, all(abs(L) < 0.1)] && ak[S == 1, all(L > 0.3)] && all(abs(ak$dev) < 0.12)
+cat(sprintf("(5) Akashi table: L ~ 0 at S = 0, L > 0 at S = 1, fixed class on the line (|dev| < 0.12): %s\n", ok5))
+
+if (!(ok1 && ok2 && ok3 && ok4 && ok5)) stop("SFS slope simulation test FAILED")
 cat("SFS slope simulation test passed\n")

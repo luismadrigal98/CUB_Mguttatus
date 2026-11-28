@@ -620,6 +620,12 @@ intron_polarized_sites <- function(polarized_file, genes = NULL) {
   s <- x[Kind == "S"]
   pol <- s[rep(seq_len(nrow(s)), count), .(Gene, anc, der, daf = k / n, n, k)]
   data.table::setattr(pol, "ancestral_sites", x[Kind == "A", .(Gene, anc, sites = count)])
+  # Since 2026-11-27 (McDonald-Kreitman table): substitutions on the IM lineage
+  # (Kind D) and polymorphisms whose derived allele the sister carries (Kind K).
+  dd <- x[Kind == "D"]
+  data.table::setattr(pol, "fixed", dd[rep(seq_len(nrow(dd)), count), .(Gene, anc, der)])
+  kk <- x[Kind == "K"]
+  data.table::setattr(pol, "shared_with_sister", kk[rep(seq_len(nrow(kk)), count), .(Gene, anc, der, daf = k / n)])
   pol[]
 }
 
@@ -712,4 +718,123 @@ mutation_cycle_ratio <- function(pol, meta, by = c("S", "expression"), rare_max 
                            lo = stats::quantile(b, 0.025, na.rm = TRUE), hi = stats::quantile(b, 0.975, na.rm = TRUE))
   }))
   out[]
+}
+
+# ---------------------------------------------------------------------------
+# McDonald-Kreitman test for weak selection at silent sites (Akashi 1995)
+# ---------------------------------------------------------------------------
+
+fourfold_fixed_differences <- function(pop_sites, div_sites) {
+  #' 4-fold substitutions on the IM lineage: every line carries one base (der)
+  #' and both outgroups carry another (anc). Sites where the outgroups disagree
+  #' cannot be polarized and are left out.
+  x <- .join_sites(pop_sites, div_sites)[n_alleles == 1L & J %chin% .acgt & J == K]
+  x[, im := data.table::fcase(A == n, "A", C == n, "C", G == n, "G", T == n, "T", default = NA_character_)]
+  x[!is.na(im) & im != J, .(Gene, anc = J, der = im)]
+}
+
+akashi_test <- function(poly, fixed, meta, by = c("S", "expression"), common_min = 0.05,
+                        n_bins = 20L, n_boot = 500L, seed = 19L) {
+  #' The McDonald-Kreitman logic applied to the direction of silent changes
+  #' (Akashi 1995, Genetics 139:1067). Per direction pair (favoured vs unfavoured
+  #' change; .slope_pairs) and group: polarized polymorphisms P_f, P_u (all
+  #' frequencies, and common ones, DAF >= common_min) and fixed differences on the
+  #' IM lineage D_f, D_u.
+  #'   fixation excess L = ln(D_f / D_u) - ln(P_f / P_u). Selection for the
+  #'     favoured base keeps unfavoured changes rare and lets favoured ones fix:
+  #'     L > 0. Under neutrality L = 0 whatever the mutation bias, provided the bias
+  #'     was constant over the divergence time. GC-biased gene conversion also gives
+  #'     L > 0 for weak-to-strong pairs, not for G->C; A<->T is the control.
+  #'   line check dev = ln(D_f / D_u) - (a + b), with a + b x the logistic line of
+  #'     the SFS-direction slope fitted to the polymorphisms (binned DAF), read at
+  #'     x = 1. Under the Poisson random field with constant mutation and selection,
+  #'     substitutions sit on that line at x = 1 (odds (theta_f / theta_u) e^S;
+  #'     formal/wright_checks, theorem R11), so dev departs from 0 when mutation bias
+  #'     or selection changed over time (or with misorientation).
+  #' Intervals resample genes; fisher_p is the pooled 2x2 test, which ignores
+  #' linkage and is anticonservative.
+  #' @param poly polarized polymorphisms (Gene, anc, der, daf), e.g. polarise_fourfold().
+  #' @param fixed fixed differences (Gene, anc, der), e.g. fourfold_fixed_differences().
+  by <- match.arg(by); set.seed(seed)
+  grp <- .groups(meta, by)
+  p <- merge(data.table::as.data.table(poly)[!is.na(der), .(Gene, dir = paste0(anc, ">", der), daf)], grp, by = "Gene")
+  f <- merge(data.table::as.data.table(fixed)[, .(Gene, dir = paste0(anc, ">", der))], grp, by = "Gene")
+  brk <- seq(0, 1, length.out = n_bins + 1L); mid <- (brk[-1] + brk[-length(brk)]) / 2
+  p[, bin := findInterval(daf, brk, rightmost.closed = TRUE, all.inside = TRUE)]
+  stat <- function(cp, cf) {
+    # cp: per-bin favoured/unfavoured polymorphism counts; cf: c(Df, Du)
+    Pf <- sum(cp$F); Pu <- sum(cp$U); Pfc <- sum(cp$F[mid >= common_min]); Puc <- sum(cp$U[mid >= common_min])
+    ok <- (cp$F + cp$U) > 0
+    co <- if (sum(ok) >= 3) suppressWarnings(stats::glm.fit(cbind(1, mid[ok]), cp$F[ok] / (cp$F[ok] + cp$U[ok]),
+                                                           weights = (cp$F + cp$U)[ok], family = stats::binomial())$coefficients)
+          else c(NA_real_, NA_real_)
+    lf <- log(cf[1] / cf[2])
+    c(Pf = Pf, Pu = Pu, Df = cf[1], Du = cf[2], L = lf - log(Pf / Pu), L_common = lf - log(Pfc / Puc),
+      intercept = co[1], slope = co[2], fixed_logodds = lf, line_at_1 = co[1] + co[2], dev = lf - (co[1] + co[2]))
+  }
+  out <- list()
+  for (k in names(.slope_pairs)) {
+    pr <- .slope_pairs[[k]]
+    pk <- p[dir %chin% c(pr$fav, pr$unf)][, fav := dir %chin% pr$fav]
+    fk <- f[dir %chin% c(pr$fav, pr$unf)][, fav := dir %chin% pr$fav]
+    gp <- pk[, .(F = sum(fav), U = sum(!fav)), by = .(Gene, grp, bin)]
+    gf <- fk[, .(Df = sum(fav), Du = sum(!fav)), by = .(Gene, grp)]
+    for (gname in levels(droplevels(grp$grp))) {
+      a <- gp[grp == gname]; b <- gf[grp == gname]
+      genes <- union(a$Gene, b$Gene)
+      if (!length(genes)) next
+      agg <- function(gs) {
+        aa <- a[Gene %chin% gs]; bb <- b[Gene %chin% gs]
+        cp <- aa[, .(F = sum(F), U = sum(U)), by = bin]
+        cp <- merge(data.table::data.table(bin = seq_len(n_bins)), cp, by = "bin", all.x = TRUE)
+        cp[is.na(F), F := 0][is.na(U), U := 0]
+        stat(cp, c(sum(bb$Df), sum(bb$Du)))
+      }
+      e <- agg(genes)
+      # bootstrap: genes with replacement; duplicated genes counted with multiplicity
+      bt <- replicate(n_boot, {
+        gs <- sample(genes, length(genes), TRUE); w <- table(gs)
+        aa <- a[Gene %chin% names(w)][, m := as.integer(w[Gene])]
+        bb <- b[Gene %chin% names(w)][, m := as.integer(w[Gene])]
+        cp <- aa[, .(F = sum(F * m), U = sum(U * m)), by = bin]
+        cp <- merge(data.table::data.table(bin = seq_len(n_bins)), cp, by = "bin", all.x = TRUE)
+        cp[is.na(F), F := 0][is.na(U), U := 0]
+        stat(cp, c(sum(bb$Df * bb$m), sum(bb$Du * bb$m)))[c("L", "L_common", "dev")]
+      })
+      q <- function(r, pp) stats::quantile(bt[r, ], pp, na.rm = TRUE)
+      pv <- function(r) min(1, 2 * min(mean(bt[r, ] <= 0, na.rm = TRUE), mean(bt[r, ] >= 0, na.rm = TRUE)))
+      fp <- tryCatch(stats::fisher.test(matrix(c(e[["Df"]], e[["Du"]], e[["Pf"]], e[["Pu"]]), 2))$p.value,
+                     error = function(err) NA_real_)
+      out[[length(out) + 1L]] <- data.table::data.table(
+        grouping = by, group = gname, pair = k, genes = length(genes),
+        P_fav = e[["Pf"]], P_unf = e[["Pu"]], D_fav = e[["Df"]], D_unf = e[["Du"]],
+        L = e[["L"]], L_lo = q("L", 0.025), L_hi = q("L", 0.975), L_p = pv("L"),
+        L_common = e[["L_common"]], L_common_lo = q("L_common", 0.025), L_common_hi = q("L_common", 0.975),
+        slope = e[["slope"]], fixed_logodds = e[["fixed_logodds"]], line_at_1 = e[["line_at_1"]],
+        dev = e[["dev"]], dev_lo = q("dev", 0.025), dev_hi = q("dev", 0.975), fisher_p_pooled = fp)
+    }
+  }
+  r <- data.table::rbindlist(out)
+  r[, group := factor(group, levels = levels(grp$grp))]
+  r[order(pair, group)]
+}
+
+plot_akashi <- function(tab) {
+  #' Fixation excess L = ln(D_f/D_u) - ln(P_f/P_u) by group, one panel per
+  #' direction pair, 4-fold sites and introns of the same genes (column site_class).
+  suppressPackageStartupMessages(require(ggplot2))
+  d <- data.table::as.data.table(tab)
+  if (!"site_class" %in% names(d)) d[, site_class := "4-fold sites"]
+  d[, x := as.numeric(group) + data.table::fifelse(site_class == "4-fold sites", -0.08, 0.08)]
+  ggplot(d, aes(x, L, colour = site_class)) +
+    geom_hline(yintercept = 0, linetype = "dashed", colour = "grey55", linewidth = 0.4) +
+    geom_errorbar(aes(ymin = L_lo, ymax = L_hi), width = 0.08, linewidth = 0.45) +
+    geom_point(size = 1.9) +
+    facet_wrap(~ pair, nrow = 1) +
+    scale_x_continuous(breaks = seq_along(levels(d$group)), labels = levels(d$group)) +
+    scale_colour_manual(values = c("4-fold sites" = "#1F78B4", "Introns, same genes" = "#7F7F7F"), name = NULL) +
+    labs(x = if (d$grouping[1] == "S") expression(S[Wright] * " bin") else
+           expression("Expression level category (log"[10] * ")"),
+         y = expression(ln(D[fav] / D[unf]) - ln(P[fav] / P[unf]))) +
+    theme_custom() + theme(legend.position = "top", axis.text.x = element_text(angle = 45, hjust = 1))
 }

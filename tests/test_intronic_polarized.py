@@ -49,10 +49,10 @@ def main():
     # (pos, ref, alt or '.', ref_hom, alt_hom, JUNG1 base, KONZA base) on the + strand
     sites = [
         (240, "A", ".", 60, 0, "A", "A"),   # g1 monomorphic A, polarizable -> A site
-        (241, "C", ".", 60, 0, "T", "T"),   # g1 monomorphic C, outgroups carry T -> not counted
+        (241, "C", ".", 60, 0, "T", "T"),   # g1 fixed C, outgroups T -> D (T->C, IM lineage)
         (242, "A", "C", 55, 5, "A", "A"),   # g1 anc A, derived C, k = 5
         (243, "A", "C", 55, 5, "C", "C"),   # g1 anc C (= alt), derived A, k = 55
-        (244, "G", "T", 30, 30, "G", "T"),  # g1 outgroups disagree -> nothing
+        (244, "G", "T", 30, 30, "G", "T"),  # g1 outgroups disagree on the two alleles -> K (anc G)
         (245, "G", "T", 30, 30, "A", "A"),  # g1 third base -> nothing
         (246, "T", "A", 59, 1, "T", "-"),   # g1 KONZA missing -> nothing
         (247, "C", "G", 20, 20, "C", "C"),  # g1 only 40 called (< 50) -> nothing
@@ -131,6 +131,16 @@ def main():
     g2_T = A.get(("01G000200", "T"), 0); g2_G = A.get(("01G000200", "G"), 0)
     if (g1_C, g2_G) != (1, 1) or g1_A != (140 - 8) + 1 + 1 or g2_T != (140 - 2) + 1:
         print("FAIL: ancestral composition", A); ok = False
+    D = {(r["Gene"], r["anc"], r["der"]): int(r["count"]) for r in rows if r["Kind"] == "D"}
+    K = {(r["Gene"], r["anc"], r["der"], int(r["n"]), int(r["k"])): int(r["count"]) for r in rows if r["Kind"] == "K"}
+    # site 241: lines fixed for C, both outgroups T -> a T->C substitution on the IM lineage
+    if D != {("01G000100", "T", "C"): 1}:
+        print("FAIL: IM-lineage fixed differences", D); ok = False
+    # site 244: G/T 30/30, JUNG1 G, KONZA T -> shared with the sister, ancestral G
+    if K != {("01G000100", "G", "T", 60, 30): 1}:
+        print("FAIL: sister-shared polymorphisms", K); ok = False
+    print("fixed on the IM lineage:", D)
+    print("shared with the sister:", K)
     print("polarized spectrum:", S)
     print("ancestral sites:", A)
     if not ok:

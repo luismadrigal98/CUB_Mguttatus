@@ -445,7 +445,12 @@ def process_line(line, intervals, gene_strand, min_called, stats, sfs, tally,
     # outgroups carry; it must be one of the bases the lines carry. Counts
     # ('S', gene, anc, der, n, k_derived) for biallelic segregating sites and
     # ('A', gene, anc) for every polarizable site, monomorphic ones included
-    # (the denominators of per-site mutation rates).
+    # (the denominators of per-site mutation rates). For the McDonald-Kreitman
+    # (Akashi) table also ('D', gene, anc, der): the lines fixed for der where both
+    # outgroups carry anc, a substitution on the IM lineage; and ('K', gene, anc,
+    # der, n, k_derived): segregating sites where M. jungermannioides (first
+    # outgroup) carries one allele and M. glabratus the other, i.e. polymorphisms
+    # whose derived allele the sister lineage carries too (older or shared).
     if polarize and pol is not None and n >= min_called_outgroup:
         bases = []
         for name in polarize:
@@ -456,13 +461,20 @@ def process_line(line, intervals, gene_strand, min_called, stats, sfs, tally,
             if b is None:
                 return
             bases.append(COMPLEMENT[b] if gene_strand.get(gene_id, '+') == '-' else b)
+        monomorphic = invariant or alt_hom == 0 or ref_hom == 0
         if bases[0] != bases[1]:
+            if not monomorphic and {bases[0], bases[1]} == {ref, alt}:
+                anc = bases[0]
+                der, k_der = (alt, alt_hom) if anc == ref else (ref, ref_hom)
+                pol[('K', gene_id, anc, der, n, k_der)] += 1
             return
         anc = bases[0]
-        if invariant or alt_hom == 0 or ref_hom == 0:
+        if monomorphic:
             mono = alt if (not invariant and ref_hom == 0) else ref
             if anc == mono:
                 pol[('A', gene_id, anc)] += 1
+            else:
+                pol[('D', gene_id, anc, mono)] += 1
             return
         if anc == ref:
             der, k_der = alt, alt_hom
@@ -603,14 +615,20 @@ def write_gene_table(stats, path, buffer_bytes, outgroup=False):
 
 
 def write_polarized(pol, path, buffer_bytes):
-    """Polarized intronic spectrum and the ancestral-site composition, one CSV:
-    Kind=S rows Gene,anc,der,n,k,count; Kind=A rows Gene,anc,,,,sites."""
+    """Polarized intronic spectrum, one CSV (Kind,Gene,anc,der,n,k,count):
+    S  segregating, ancestral = both outgroups      Gene,anc,der,n,k_derived,count
+    K  segregating, the sister carries the derived  Gene,anc,der,n,k_derived,count
+    A  polarizable sites, lines carry the ancestral Gene,anc,,,,sites
+    D  fixed on the IM lineage (anc -> der)         Gene,anc,der,,,count"""
     with open(path, 'w', buffering=buffer_bytes) as out:
         out.write("Kind,Gene,anc,der,n,k,count\n")
         for key in sorted(k for k in pol if k[0] == 'A'):
             out.write(f"A,{key[1]},{key[2]},,,,{pol[key]}\n")
-        for key in sorted(k for k in pol if k[0] == 'S'):
-            out.write(f"S,{key[1]},{key[2]},{key[3]},{key[4]},{key[5]},{pol[key]}\n")
+        for key in sorted(k for k in pol if k[0] == 'D'):
+            out.write(f"D,{key[1]},{key[2]},{key[3]},,,{pol[key]}\n")
+        for kind in ('S', 'K'):
+            for key in sorted(k for k in pol if k[0] == kind):
+                out.write(f"{kind},{key[1]},{key[2]},{key[3]},{key[4]},{key[5]},{pol[key]}\n")
 
 
 def write_sfs(sfs, path, buffer_bytes):
@@ -748,8 +766,12 @@ def main():
     if polarize:
         n_seg = sum(c for k, c in pol.items() if k[0] == 'S')
         n_anc = sum(c for k, c in pol.items() if k[0] == 'A')
+        n_fix = sum(c for k, c in pol.items() if k[0] == 'D')
+        n_k = sum(c for k, c in pol.items() if k[0] == 'K')
         print(f"Writing {args.polarized_out} ({n_anc:,} polarizable sites, {n_seg:,} polarized "
-              f"segregating sites; ancestral base = {' = '.join(polarize)})", file=sys.stderr)
+              f"segregating sites, {n_fix:,} fixed on the IM lineage, {n_k:,} segregating with "
+              f"the derived allele in {polarize[1]}; ancestral base = {' = '.join(polarize)})",
+              file=sys.stderr)
         write_polarized(pol, args.polarized_out, buffer_bytes)
     print("Done.", file=sys.stderr)
 

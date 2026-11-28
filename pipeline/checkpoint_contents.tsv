@@ -1936,6 +1936,7 @@ after_stage	object
 13	!=
 13	.
 13	.GlobalEnv
+13	.N
 13	.SD
 13	(
 13	[
@@ -2102,6 +2103,7 @@ after_stage	object
 13	sqrt
 13	stat_summary
 13	stats
+13	sub
 13	sum
 13	summarise
 13	summarize
@@ -2127,6 +2129,7 @@ after_stage	object
 14	!=
 14	.
 14	.GlobalEnv
+14	.N
 14	.SD
 14	[
 14	[[
@@ -2211,6 +2214,7 @@ after_stage	object
 14	intron_two
 14	intron_two_file
 14	is.na
+14	is.null
 14	is.numeric
 14	kruskal.test
 14	labs
@@ -2275,6 +2279,7 @@ after_stage	object
 14	sqrt
 14	stat_summary
 14	stats
+14	sub
 14	sum
 14	summarise
 14	summarize
@@ -2293,6 +2298,7 @@ after_stage	object
 14	V_ctrl
 14	which
 14	with
+14	Wright
 14	z
 15	-
 15	::

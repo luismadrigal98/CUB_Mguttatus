@@ -91,6 +91,7 @@ variants show that bias rising with S, so S_Wright stretches the S axis (in
 | stage 06 | `S_local`: each gene's S at its own intronic C content (empirical-Bayes shrinkage, `local_mutation_bias()`), U + V kept. Columns `Q0_local`, `n_intron_local`, `S_local` in `Wright_per_gene_S_Wright.csv`; `S_local_summary.csv`; `FigS_S_local_vs_S_Wright` |
 | stage 14 | Fig 7C and 7D on the S_local axis, Wright read at each bin's own bias (`divergence_turnover_fixed_by_S_local.csv`, `pi_and_divergence_by_S_local_components.csv`, `FigS_*_by_S_local`); the Fig S11 local-bias panel uses the same S_local |
 | stage 15 | SFS slopes, decomposition and two-force by S_local; two-force against each group's own intronic baseline; `mutation_cycle_ratio.csv`, the reversibility of mutation among C, G and A+T that the two-force decomposition assumes (log cycle ratio 0) |
+| stage 15 | McDonald-Kreitman test for weak selection at silent sites (Akashi 1995): direction of polymorphisms vs substitutions on the IM lineage, 4-fold sites and introns of the same genes, by S_Wright, S_local and expression (`mcdonald_kreitman_akashi.csv`, `FigS_mcdonald_kreitman_by_*`). Fixation excess L = ln(D_fav/D_unf) - ln(P_fav/P_unf); `dev` compares the fixed class with the SFS-slope line at frequency 1 (Lean R11), a check of constant mutation bias and selection over time |
 
 S_local subtracts what the introns of the same gene carry, gBGC and splice
 constraint included, so it measures the force specific to 4-fold sites.

@@ -134,7 +134,7 @@ if (exists("div_sites_tab") && exists("t_exact") && length(t_exact) > 0) {
     for (gb in c("S", "expression"))
       save_figure_panel(plot_sfs_slopes_4fold_vs_intron(both[grouping == gb]),
                         paste0("FigS_sfs_slopes_4fold_vs_intron_by_", gb), width = 11, height = 4.6)
-    rm(ipol, isl, isl_eps, imut, both, gb)
+    rm(isl, isl_eps, imut, both, gb)
   }
 
   # (f) Gene-specific mutation bias (2026-11-27). Three ways the analyses stop
@@ -167,6 +167,47 @@ if (exists("div_sites_tab") && exists("t_exact") && length(t_exact) > 0) {
              cyc[grouping == "S" & group == "all genes"]$lo, cyc[grouping == "S" & group == "all genes"]$hi,
              note = "0 = reversible; the two-force decomposition is exact only then")
   rm(tf_gene, sl_local, dc_local, tf_local, cyc)
+
+  # (g) McDonald-Kreitman test for weak selection at silent sites (Akashi 1995):
+  #     the direction of polymorphisms against the direction of substitutions on
+  #     the IM lineage, 4-fold sites and introns of the same genes, by S_Wright,
+  #     S_local and expression. Fixation excess L > 0: favoured changes fix more
+  #     often than they segregate. dev: the fixed class against the SFS-slope line
+  #     at frequency 1 (0 if mutation bias and selection were constant in time).
+  fix4 <- fourfold_fixed_differences(fourfold_sites, div_sites_tab)
+  cat(sprintf("[12.1k] 4-fold substitutions on the IM lineage: %s (W->C %s, C->W %s)\n",
+              format(nrow(fix4), big.mark = ","), format(fix4[anc %chin% c("A", "T") & der == "C", .N], big.mark = ","),
+              format(fix4[anc == "C" & der %chin% c("A", "T"), .N], big.mark = ",")))
+  ak <- rbind(data.table::data.table(site_class = "4-fold sites", axis = "S_Wright", akashi_test(pol, fix4, control_meta, "S")),
+              data.table::data.table(site_class = "4-fold sites", axis = "S_local", akashi_test(pol, fix4, control_meta_local, "S")),
+              data.table::data.table(site_class = "4-fold sites", axis = "expression", akashi_test(pol, fix4, control_meta, "expression")))
+  if (exists("ipol") && !is.null(attr(ipol, "fixed")) && nrow(attr(ipol, "fixed")) > 0) {
+    ifx <- attr(ipol, "fixed")
+    ak <- rbind(ak,
+      data.table::data.table(site_class = "Introns, same genes", axis = "S_Wright", akashi_test(ipol, ifx, control_meta, "S")),
+      data.table::data.table(site_class = "Introns, same genes", axis = "S_local", akashi_test(ipol, ifx, control_meta_local, "S")),
+      data.table::data.table(site_class = "Introns, same genes", axis = "expression", akashi_test(ipol, ifx, control_meta, "expression")))
+    rm(ifx)
+  } else {
+    cub_require(FALSE, paste("intronic substitutions (Kind D in data/intron_polarized_sfs.csv, intronic script",
+                             "of 2026-11-27 or later) are needed for the intronic McDonald-Kreitman table"))
+  }
+  data.table::fwrite(ak, "./results/mcdonald_kreitman_akashi.csv")
+  print(ak[pair %in% c("W->C", "W->G", "G->C"), .(site_class, axis, group, pair, P_fav, P_unf, D_fav, D_unf,
+                                                   L = round(L, 3), CI = sprintf("[%.3f, %.3f]", L_lo, L_hi),
+                                                   dev = round(dev, 3))])
+  for (ax in c("S_Wright", "expression")) {
+    sub <- ak[axis == ax]
+    save_figure_panel(plot_akashi(sub) +
+                        labs(x = if (ax == "S_Wright") expression(S[Wright] * " bin") else
+                          expression("Expression level category (log"[10] * ")")),
+                      paste0("FigS_mcdonald_kreitman_by_", ax), width = 11, height = 4.6)
+  }
+  for (i in which(ak$axis == "expression" & ak$pair %in% c("W->C", "G->C")))
+    cub_report(sprintf("MK fixation excess %s, %s, expression %s", ak$pair[i], ak$site_class[i], ak$group[i]),
+               ak$L[i], ak$L_lo[i], ak$L_hi[i], note = sprintf("dev from SFS line %.3f", ak$dev[i]))
+  rm(fix4, ak, ax, sub)
+  rm(list = intersect(c("ipol"), ls()))
   rm(ipol_file, pol, tf, hc, pol_err, sl_eps, sc, sv_slopes)
 }
 
