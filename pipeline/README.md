@@ -137,9 +137,12 @@ contrast of the joint SFS model (`src/sfs_joint_model.R`) is not a mapping artif
   introns, not a positional analysis of selection (positional work stays in
   `paper2_linked_selection.R`).
 
-Cluster (outputs in `data/mapping_controls/`, never over the intronic files):
+Cluster (outputs in `data/mapping_controls/`, never over the intronic files), then the pipeline
+from stage 15 (the checkpoints after 15-17 of runs before 2026-12-09 lack the objects stage 18
+reads, so `--only 18` on them fails):
 
 ```bash
+mkdir -p data/mapping_controls/divergence
 DIV=$(UTR_TRACKS=1 sbatch --parsable Bash_scripts/run_divergence_by_gene.sh "" data/mapping_controls/divergence)
 REGION=utr OUTGROUPS="JUNG1=data/mapping_controls/divergence/utr_outgroup_JUNG1.fa.gz KONZA=data/mapping_controls/divergence/utr_outgroup_KONZA.fa.gz" \
   POLARIZED_OUT=data/mapping_controls/utr_polarized_sfs.csv \
@@ -152,6 +155,16 @@ JUNCTION_WINDOW=30,150 OUTGROUPS="JUNG1=data/divergence/intron_outgroup_JUNG1.fa
   /home/l338m483/scratch/VCF_lines/Lines187.to.IM767v2.1.vcf.gz data/Mguttatusvar_IM767_887_v2.1.gene.gff3 \
   data/mapping_controls/intron_junction_2_allele.csv data/mapping_controls/intron_junction_sfs_by_gene.csv
 ```
+
+Give the UTR and junction sbatch lines `--parsable` and capture their ids (`UTR=$(...)`,
+`JUN=$(...)`), then start the pipeline when both have finished:
+
+```bash
+sbatch --dependency=afterok:$UTR:$JUN Bash_scripts/run_main_CUB.sh --from 15
+```
+
+Stage 18 bootstraps every site class (SFS_BOOT, default 500 replicates): about 30 min on 16 cores
+with 4-fold sites and introns, roughly 2.5x that with the three mapping-control classes.
 
 Tests: `python3 tests/test_intronic_regions.py`, `python3 tests/test_divergence_utr_tracks.py`.
 

@@ -211,10 +211,12 @@ if (exists("div_sites_tab") && exists("t_exact") && length(t_exact) > 0) {
   rm(ipol_file, pol, tf, hc, pol_err, sl_eps, sc, sv_slopes)
 }
 
-rm(list = intersect(c("t_exact", "div_taxa", "div_sites_tab", "control_meta_local"), ls()))
-rm(fourfold_sites, shape_genes, shape_by_cat, sfs_contrasts, sfs_theta_ratio, sfs_S_fit,
+# fourfold_sites, div_sites_tab and control_meta stay alive for stage 18 (joint SFS
+# model, 2026-12), which removes them.
+rm(list = intersect(c("t_exact", "div_taxa", "control_meta_local"), ls()))
+rm(shape_genes, shape_by_cat, sfs_contrasts, sfs_theta_ratio, sfs_S_fit,
    intron_ref_comp, intron_comp_use, gene_q, comp_by_cat, comp_changes,
-   pi_shared_uptick, control_breaks, intron_two, intron_ok, control_meta,
+   pi_shared_uptick, control_breaks, intron_two, intron_ok,
    intron_two_file, intron_sfs_file, U_ctrl, V_ctrl)
 gc()
 assign(".Random.seed", rng_state_controls, envir = .GlobalEnv)

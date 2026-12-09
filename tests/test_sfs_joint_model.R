@@ -64,5 +64,25 @@ f4 <- sfs_fit(N4, ker, "additive")
 cat(sprintf("(4) n = 150 projected to 100: fitted b = %.3f, c = %.3f, eps = %.4f\n", f4$par["b"], f4$par["c"], f4$eps))
 ok4 <- abs(f4$par["b"] - 0.8) < 0.1 && abs(f4$par["c"] - 0.3) < 0.1
 
-if (!(ok1 && ok2 && ok3 && ok4)) stop("joint SFS model test FAILED")
+# (5) per-gene spectra summed over a group equal the group's direct projection, and the
+# fit table's bootstrap draw weights genes as multiplicities
+d4[, Gene := sprintf("g%03d", sample.int(300, .N, replace = TRUE))]
+gs <- sfs_gene_spectra(d4, m = m)
+w <- setNames(rep(1, 150), sprintf("g%03d", 1:150))
+direct <- sfs_project(d4[Gene %chin% names(w)], m = m)[["all"]]
+via <- sfs_group_counts(gs, w)
+ok5 <- max(abs(direct[rownames(via), ] - via)) < 1e-8
+draw <- setNames(rep(2, 300), sprintf("g%03d", 1:300))
+ok5 <- ok5 && max(abs(sfs_group_counts(gs, draw) - 2 * sfs_group_counts(gs, setNames(rep(1, 300), names(draw))))) < 1e-8
+cat(sprintf("(5) per-gene spectra sum to the group projection: %s\n", ok5))
+
+# (6) bootstrap replicates carry their own index (a data.table scoping bug once wrote the
+# fitted b into rep), and differences between site classes can be paired by it
+bt <- sfs_bootstrap(list(A = gs, B = gs), list(pooled = data.table(Gene = gs$genes, group = "all")),
+                    ker, universe = gs$genes, B = 2L, cores = 1L, seed = 5L)
+ok6 <- setequal(unique(bt$rep), 1:2) && nrow(sfs_summarise(sfs_fit_table(list(A = gs, B = gs),
+         list(pooled = data.table(Gene = gs$genes, group = "all")), ker), bt, ref = "A")) == 2
+cat(sprintf("(6) bootstrap replicate index and paired summary: %s\n", ok6))
+
+if (!(ok1 && ok2 && ok3 && ok4 && ok5 && ok6)) stop("joint SFS model test FAILED")
 cat("joint SFS model test passed\n")

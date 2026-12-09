@@ -224,3 +224,134 @@ sfs_fit_groups <- function(spectra, ker, model = "additive", eps = NULL) {
                            n_snps = fi$n_snps)
   }), fill = TRUE)
 }
+
+# ---- pipeline helpers (stage 18, 2026-12) ------------------------------------
+
+sfs_sites_fourfold <- function(pop_sites, div_sites, keep = NULL) {
+  #' Polarized segregating 4-fold sites (ancestral = base shared by both outgroups):
+  #' Gene, pos3, n, k (derived count), count = 1, class. keep: optional data.table
+  #' (Gene, pos3) of the sites to use (e.g. one half of each gene's sites).
+  pol <- polarise_fourfold(pop_sites, div_sites)[!is.na(der)]
+  if (!is.null(keep)) pol <- merge(pol, keep[, .(Gene, pos3)], by = c("Gene", "pos3"))
+  pol[, .(Gene, pos3, n, k = n - ac, count = 1L, class = sfs_class_of(anc, der))][!is.na(class)]
+}
+
+sfs_sites_from_file <- function(path) {
+  #' Segregating sites (Kind S) of a polarized output of calculate_intronic_twostatepi.py.
+  x <- data.table::fread(path)[Kind == "S"]
+  x[, .(Gene = as.character(Gene), n = as.integer(n), k = as.integer(k), count = as.numeric(count),
+        class = sfs_class_of(anc, der))][!is.na(class)]
+}
+
+gene_exon_counts <- function(gff) {
+  #' Number of CDS segments in the primary (longest=1) transcript of each gene.
+  g <- data.table::fread(gff, sep = "\t", header = FALSE, skip = "#", select = c(3, 9),
+                         col.names = c("type", "attr"), showProgress = FALSE)
+  prim <- g[type == "mRNA" & grepl("longest=1", attr), sub(".*ID=([^;]+).*", "\\1", attr)]
+  cds <- g[type == "CDS"][, tx := sub(".*Parent=([^;]+).*", "\\1", attr)][tx %chin% prim]
+  cds[, .(n_ex = .N), by = tx][, .(Gene = sub("^MgIM767\\.", "", sub("\\.[0-9]+(\\.v2\\.1)?$", "", tx)), n_ex)]
+}
+
+composition_halves <- function(pop_sites, genes, min_sites = 30L,
+                                probs = c(0, 0.3, 0.55, 0.75, 0.87, 0.95, 1)) {
+  #' Alternate 4-fold sites of each gene (by position) into halves A and B. Genes
+  #' are binned on the C content of half A; spectra are read from half B, so the
+  #' binning does not select on the frequencies being modeled.
+  fs <- data.table::as.data.table(pop_sites)[Gene %chin% genes & n >= 100, .(Gene, pos3, C, n)]
+  data.table::setorder(fs, Gene, pos3)
+  fs[, half := seq_len(.N) %% 2L, by = Gene]
+  qa <- fs[half == 1L, .(QA = mean(C / n), nA = .N), by = Gene][nA >= min_sites]
+  qa[, bin := cut(QA, stats::quantile(QA, probs), include.lowest = TRUE, labels = paste0("Q", seq_len(length(probs) - 1)))]
+  list(bins = qa[, .(Gene, QA, bin)], half_b = fs[half == 0L & Gene %chin% qa$Gene, .(Gene, pos3)])
+}
+
+sfs_gene_spectra <- function(sites, m = 100L) {
+  #' Projected spectrum of every gene and class: list(genes, M = list(class -> genes x (m-1))).
+  #' A group's spectrum is the weighted sum of its genes' rows, so a gene bootstrap
+  #' never re-projects.
+  s <- data.table::as.data.table(sites)[n >= m & k > 0L & k < n & !is.na(class)]
+  s <- s[, .(count = sum(count)), by = .(Gene, class, n, k)]
+  genes <- sort(unique(s$Gene))
+  u <- unique(s[, .(n, k)])[, u_id := .I]
+  P <- vapply(0:m, function(j) stats::dhyper(j, u$k, u$n - u$k, m), numeric(nrow(u)))
+  if (is.null(dim(P))) P <- matrix(P, nrow = 1)
+  s <- merge(s, u, by = c("n", "k"))
+  s[, g_id := match(Gene, genes)]
+  M <- lapply(stats::setNames(.sfs_classes, .sfs_classes), function(cl) {
+    x <- s[class == cl]
+    out <- matrix(0, length(genes), m - 1L)
+    if (nrow(x)) {
+      r <- rowsum(P[x$u_id, 2:m, drop = FALSE] * x$count, x$g_id)
+      out[as.integer(rownames(r)), ] <- r
+    }
+    out
+  })
+  list(genes = genes, M = M, m = m)
+}
+
+sfs_group_counts <- function(gs, w) {
+  #' Class x (m-1) counts for gene weights w (named by gene; missing genes weigh 0).
+  wv <- w[gs$genes]; wv[is.na(wv)] <- 0
+  t(vapply(gs$M, function(M) as.vector(crossprod(wv, M)), numeric(gs$m - 1L)))
+}
+
+sfs_fit_table <- function(gs_list, groups, ker, draw = NULL, model = "additive", eps = NULL,
+                          min_count = 1L, drop_classes = NULL, min_snps = 500) {
+  #' Fit every site class (gs_list, named) in every group of every grouping
+  #' (groups: named list of data.tables Gene, group). draw: optional gene
+  #' multiplicities (a bootstrap replicate), named by gene. One row per fit.
+  out <- list()
+  for (gn in names(groups)) {
+    G <- groups[[gn]]
+    for (g in levels(factor(G$group))) {
+      members <- G[group == g, Gene]
+      w <- stats::setNames(rep(1, length(members)), members)
+      if (!is.null(draw)) w <- w * draw[members]
+      w <- w[!is.na(w) & w > 0]
+      for (sc in names(gs_list)) {
+        N <- sfs_group_counts(gs_list[[sc]], w)
+        if (!is.null(drop_classes)) N <- N[!rownames(N) %in% drop_classes, , drop = FALSE]
+        if (sum(N) < min_snps) next
+        f <- tryCatch(sfs_fit(N, ker, model, eps = eps, min_count = min_count), error = function(e) NULL)
+        if (is.null(f)) next
+        out[[length(out) + 1L]] <- data.table::data.table(grouping = gn, group = g, site_class = sc,
+          snps = round(sum(N)), b = unname(f$par[1]), c = unname(f$par[2]), eps = f$eps)
+      }
+    }
+  }
+  data.table::rbindlist(out)
+}
+
+sfs_bootstrap <- function(gs_list, groups, ker, universe, B = 500L, cores = 1L, seed = 1L, ...) {
+  #' Gene bootstrap: each replicate resamples the gene universe once and reuses that
+  #' draw for every site class and grouping, so differences between site classes are
+  #' paired. Replicate b uses set.seed(seed + b), whatever the number of cores.
+  one <- function(rep_i) {
+    set.seed(seed + rep_i)
+    draw <- tabulate(sample.int(length(universe), replace = TRUE), length(universe))
+    names(draw) <- universe
+    r <- sfs_fit_table(gs_list, groups, ker, draw = draw, ...)
+    # not `rep := b`: inside data.table, b would be the column of fitted b values
+    if (nrow(r)) r[, rep := rep_i]
+    r
+  }
+  res <- if (cores > 1L) parallel::mclapply(seq_len(B), one, mc.cores = cores, mc.preschedule = TRUE)
+         else lapply(seq_len(B), one)
+  bad <- vapply(res, function(z) inherits(z, "try-error") || is.null(z), logical(1))
+  if (any(bad)) warning(sprintf("%d bootstrap replicates failed", sum(bad)))
+  data.table::rbindlist(res[!bad])
+}
+
+sfs_summarise <- function(point, boot, ref = "4-fold sites") {
+  #' Point estimates with 95% bootstrap intervals, and the paired difference
+  #' ref minus each other site class (same genes resampled together).
+  ci <- boot[, .(b_lo = stats::quantile(b, 0.025, na.rm = TRUE), b_hi = stats::quantile(b, 0.975, na.rm = TRUE),
+                 c_lo = stats::quantile(c, 0.025, na.rm = TRUE), c_hi = stats::quantile(c, 0.975, na.rm = TRUE),
+                 reps = .N), by = .(grouping, group, site_class)]
+  est <- merge(point, ci, by = c("grouping", "group", "site_class"), all.x = TRUE)
+  r <- boot[site_class == ref, .(grouping, group, rep, b_ref = b)]
+  d <- merge(boot[site_class != ref], r, by = c("grouping", "group", "rep"))
+  dd <- d[, .(diff_lo = stats::quantile(b_ref - b, 0.025, na.rm = TRUE),
+              diff_hi = stats::quantile(b_ref - b, 0.975, na.rm = TRUE)), by = .(grouping, group, site_class)]
+  merge(est, dd, by = c("grouping", "group", "site_class"), all.x = TRUE)
+}
