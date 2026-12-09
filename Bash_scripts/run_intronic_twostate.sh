@@ -69,6 +69,12 @@ MIN_CALLED_OUTGROUP=${MIN_CALLED_OUTGROUP:-50}   # outgroup tables: same as 4-fo
 # Intronic spectrum polarized by both outgroups (2026-11-26; stage 15 of main_CUB.R,
 # the gBGC test): written whenever OUTGROUPS names JUNG1 and KONZA.
 POLARIZED_OUT=${POLARIZED_OUT:-$(dirname "$OUT")/intron_polarized_sfs.csv}
+# Mapping controls (2026-12): REGION=utr (UTR exons minus any CDS; needs the UTR outgroup
+# tracks) or JUNCTION_WINDOW=30,150 (intronic positions 31-150 bp from a splice site).
+# Give them their own OUT and POLARIZED_OUT so the intronic outputs are not overwritten.
+REGION_ARGS=()
+[[ -n "${REGION:-}" ]] && REGION_ARGS+=(--region "$REGION")
+[[ -n "${JUNCTION_WINDOW:-}" ]] && REGION_ARGS+=(--junction-window "$JUNCTION_WINDOW")
 MASK_ARGS=()
 for m in ${MASKS:-}; do
   [[ -f "${m#*=}" ]] || { echo "ERROR: mask file not found: ${m#*=}" >&2; exit 1; }
@@ -89,6 +95,7 @@ echo "OUT: $OUT"
 echo "SFS_OUT: $SFS_OUT"
 echo "CPUS: $CPUS, workers: $WORKERS, buffer_mb: $BUFFER_MB, batch_size: $BATCH_SIZE"
 echo "trim_bp: $TRIM_BP, min_width: $MIN_WIDTH, min_called: $MIN_CALLED, outgroup tables: $MIN_CALLED_OUTGROUP"
+echo "region: ${REGION:-intron}  junction window: ${JUNCTION_WINDOW:-none}"
 echo "masks: ${MASKS:-none}"
 echo "outgroups: ${OUTGROUPS:-none}"
 echo "polarized intronic spectrum: $( [[ " ${MASK_ARGS[*]-} " == *"--polarized-out"* ]] && echo "$POLARIZED_OUT" || echo none )"
@@ -141,6 +148,7 @@ fi
   --min-width "$MIN_WIDTH" \
   --min-called "$MIN_CALLED" \
   --min-called-outgroup "$MIN_CALLED_OUTGROUP" \
+  ${REGION_ARGS[@]+"${REGION_ARGS[@]}"} \
   ${MASK_ARGS[@]+"${MASK_ARGS[@]}"}
 
 echo "Finished: $(date)"

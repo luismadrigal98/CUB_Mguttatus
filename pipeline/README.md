@@ -122,6 +122,39 @@ Check the intronic log for `Writing data/intron_polarized_sfs.csv (... polarized
 segregating sites ...)`, then `results/run/stage_timings.tsv` (all `TRUE`) and
 `results/run/key_numbers.tsv`.
 
+## Mapping controls for the joint SFS model (2026-12)
+
+Introns map and call worse than coding sequence, and missingness depends on the allele a
+line carries (common non-reference alleles drop lines out of the calls). Two site classes
+that map like coding sequence but carry no codon selection check that the 4-fold vs intron
+contrast of the joint SFS model (`src/sfs_joint_model.R`) is not a mapping artifact:
+
+- **UTR exons**: `calculate_intronic_twostatepi.py --region utr`, the UTR pieces of the
+  primary transcript minus every CDS position of any isoform, polarized with UTR outgroup
+  tracks (`divergence_by_gene.py --utr-tracks`); output split into `_utr5` and `_utr3`.
+- **Splice-proximal introns**: `--junction-window 30,150`, intronic positions 31–150 bp
+  from a splice site, whose reads overlap the exon. This is a mapping filter on the same
+  introns, not a positional analysis of selection (positional work stays in
+  `paper2_linked_selection.R`).
+
+Cluster (outputs in `data/mapping_controls/`, never over the intronic files):
+
+```bash
+DIV=$(UTR_TRACKS=1 sbatch --parsable Bash_scripts/run_divergence_by_gene.sh "" data/mapping_controls/divergence)
+REGION=utr OUTGROUPS="JUNG1=data/mapping_controls/divergence/utr_outgroup_JUNG1.fa.gz KONZA=data/mapping_controls/divergence/utr_outgroup_KONZA.fa.gz" \
+  POLARIZED_OUT=data/mapping_controls/utr_polarized_sfs.csv \
+  sbatch --dependency=afterok:$DIV Bash_scripts/run_intronic_twostate.sh \
+  /home/l338m483/scratch/VCF_lines/Lines187.to.IM767v2.1.vcf.gz data/Mguttatusvar_IM767_887_v2.1.gene.gff3 \
+  data/mapping_controls/utr_2_allele.csv data/mapping_controls/utr_sfs_by_gene.csv
+JUNCTION_WINDOW=30,150 OUTGROUPS="JUNG1=data/divergence/intron_outgroup_JUNG1.fa.gz KONZA=data/divergence/intron_outgroup_KONZA.fa.gz" \
+  POLARIZED_OUT=data/mapping_controls/intron_junction_polarized_sfs.csv \
+  sbatch Bash_scripts/run_intronic_twostate.sh \
+  /home/l338m483/scratch/VCF_lines/Lines187.to.IM767v2.1.vcf.gz data/Mguttatusvar_IM767_887_v2.1.gene.gff3 \
+  data/mapping_controls/intron_junction_2_allele.csv data/mapping_controls/intron_junction_sfs_by_gene.csv
+```
+
+Tests: `python3 tests/test_intronic_regions.py`, `python3 tests/test_divergence_utr_tracks.py`.
+
 ## Tests
 
 ```bash

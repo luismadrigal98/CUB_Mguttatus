@@ -65,7 +65,7 @@ import numpy as np
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from calculate_intronic_twostatepi import parse_gff3_introns, short_gene_id  # noqa: E402
+from calculate_intronic_twostatepi import parse_gff3_introns, parse_gff3_regions, short_gene_id  # noqa: E402
 
 FOURFOLD_PREFIX = {b"GC", b"GG", b"CC", b"AC", b"GT", b"CT", b"TC", b"CG"}
 COMP = bytes.maketrans(b"ACGTN", b"TGCAN")
@@ -215,6 +215,10 @@ def main():
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--trim-bp", type=int, default=30)
     ap.add_argument("--min-width", type=int, default=86)
+    ap.add_argument("--utr-tracks", action="store_true",
+                    help="Also write utr_outgroup_<T>.fa.gz: the outgroup base at every aligned "
+                         "UTR position of the primary transcripts, minus any CDS (the --outgroup "
+                         "input of calculate_intronic_twostatepi.py --region utr; mapping control)")
     a = ap.parse_args()
 
     taxa = a.taxa.split(",")
@@ -225,6 +229,11 @@ def main():
     cds_by_chrom = primary_cds(a.gff)
     introns, gene_strand, isum = parse_gff3_introns(a.gff, trim_bp=a.trim_bp, min_width=a.min_width)
     print(f"  {isum['introns']:,} trimmed introns, {isum['genes']:,} genes", file=sys.stderr)
+    utrs = None
+    if a.utr_tracks:
+        utrs, _ustrand, usum = parse_gff3_regions(a.gff, region="utr")
+        print(f"  {usum['introns']:,} UTR intervals (CDS removed), {usum['genes']:,} gene-UTR classes",
+              file=sys.stderr)
     genome = load_genome(a.genome, set(chroms))
 
     ff = gzip.open(os.path.join(a.out_dir, "fourfold_sites.tsv.gz"), "wt")
@@ -237,6 +246,8 @@ def main():
     tracks = {t: gzip.open(os.path.join(a.out_dir, f"intron_outgroup_{t}.fa.gz"), "wb",
                            compresslevel=6) for t in taxa}
     summary = []
+    utr_tracks = ({t: gzip.open(os.path.join(a.out_dir, f"utr_outgroup_{t}.fa.gz"), "wb", compresslevel=6)
+                   for t in taxa} if utrs is not None else {})
 
     for chrom in chroms:
         ref = genome[chrom]
@@ -339,9 +350,23 @@ def main():
                   f"{100 * al0[t] / max(n0, 1):5.1f}% p {100 * sub0[t] / max(al0[t], 1):5.2f}% | intron aligned "
                   f"{100 * alI[t] / max(nI, 1):5.1f}% p {100 * subI[t] / max(alI[t], 1):5.2f}%",
                   file=sys.stderr)
+        if utrs is not None:
+            u_iv = utrs.get(chrom)
+            for t in taxa:
+                trk = np.full(n, ord("-"), dtype=np.uint8)
+                if u_iv is not None:
+                    for s1, e1 in zip(u_iv[0], u_iv[1]):
+                        lo, hi = s1 - 1, min(e1, n)
+                        if hi > lo:
+                            seg = q[t][lo:hi]
+                            ok = np.isin(ref_arr[lo:hi], ACGT) & (seg != 0)
+                            trk[lo:hi][ok] = seg[ok]
+                utr_tracks[t].write(f">{chrom}\n".encode() + trk.tobytes() + b"\n")
         del q
 
     ff.close()
+    for t in utr_tracks:
+        utr_tracks[t].close()
     zz.close()
     for t in taxa:
         tracks[t].close()

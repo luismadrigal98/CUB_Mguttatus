@@ -12,6 +12,11 @@
 #     sbatch Bash_scripts/run_intronic_twostate.sh <all-sites vcf.gz> <gff3> data/intron_2_allele.csv data/intron_sfs_by_gene.csv
 #
 # ~10 s per chromosome; memory is dominated by the genome (~0.5 GB).
+#
+# Mapping controls (2026-12): UTR_TRACKS=1 also writes utr_outgroup_{JUNG1,KONZA}.fa.gz
+# (outgroup base at UTR positions minus any CDS). Write them to their own folder so the
+# divergence outputs above are not touched:
+#   UTR_TRACKS=1 sbatch Bash_scripts/run_divergence_by_gene.sh "" data/mapping_controls/divergence
 
 #SBATCH --job-name=div_by_gene
 #SBATCH --partition=eeb,kelly,kucg
@@ -25,7 +30,8 @@
 
 set -euo pipefail
 
-ALN_DIR=${1:-/home/l338m483/scratch/767_SF_KONZA_ANCHORWAVE/anchorwave_proali_out/chrom}
+ALN_DIR=${1:-}
+ALN_DIR=${ALN_DIR:-/home/l338m483/scratch/767_SF_KONZA_ANCHORWAVE/anchorwave_proali_out/chrom}
 OUT_DIR=${2:-data/divergence}
 TAXA=${TAXA:-JUNG1,KONZA}
 
@@ -54,6 +60,7 @@ python3 -c "import numpy" || { echo "numpy is required" >&2; exit 1; }
 python3 miscellanea_code/divergence_by_gene.py \
   --genome data/Mguttatusvar_IM767_887_v2.0.fa \
   --gff data/Mguttatusvar_IM767_887_v2.1.gene.gff3 \
-  --aln-dir "$ALN_DIR" --taxa "$TAXA" --chroms all --out-dir "$OUT_DIR"
+  --aln-dir "$ALN_DIR" --taxa "$TAXA" --chroms all --out-dir "$OUT_DIR" \
+  ${UTR_TRACKS:+--utr-tracks}
 
 echo "Finished: $(date)"

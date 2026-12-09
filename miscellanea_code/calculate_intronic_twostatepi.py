@@ -81,7 +81,7 @@ import argparse
 import bisect
 import re
 import multiprocessing
-from collections import defaultdict
+from collections import defaultdict, Counter
 
 INVARIANT_ALTS = {'.', '<NON_REF>', '<*>', '*'}
 BASES = {'A', 'C', 'G', 'T'}
@@ -202,6 +202,150 @@ def parse_gff3_introns(gff3_file, trim_bp=30, min_width=86, primary_only=True,
     summary = {'transcripts': n_tx, 'primary_only': use_primary,
                'introns': n_introns, 'genes': len(set(g for v in intervals.values() for g in v[3])),
                'union_bp': union_bp}
+    return intervals, gene_strand, summary
+
+
+def _index_intervals(raw):
+    """chrom -> [(start, end, gene)] to the sorted, max_end-indexed form find_gene uses."""
+    intervals, n, union_bp = {}, 0, 0
+    for chrom, ivs in raw.items():
+        ivs.sort()
+        starts = [iv[0] for iv in ivs]
+        ends = [iv[1] for iv in ivs]
+        genes = [iv[2] for iv in ivs]
+        max_end, m = [], -1
+        for e in ends:
+            m = e if e > m else m
+            max_end.append(m)
+        intervals[chrom] = (starts, ends, max_end, genes)
+        n += len(ivs)
+        cur_s, cur_e = None, None
+        for s, e, _ in ivs:
+            if cur_e is None or s > cur_e:
+                if cur_e is not None:
+                    union_bp += cur_e - cur_s + 1
+                cur_s, cur_e = s, e
+            elif e > cur_e:
+                cur_e = e
+        if cur_e is not None:
+            union_bp += cur_e - cur_s + 1
+    return intervals, n, union_bp
+
+
+def _subtract(iv, cuts):
+    """Parts of the closed interval iv = (s, e) not covered by the sorted closed intervals cuts."""
+    s, e = iv
+    out = []
+    for cs, ce in cuts:
+        if ce < s:
+            continue
+        if cs > e:
+            break
+        if cs > s:
+            out.append((s, cs - 1))
+        s = max(s, ce + 1)
+        if s > e:
+            return out
+    out.append((s, e))
+    return out
+
+
+def parse_gff3_regions(gff3_file, region='intron', trim_bp=30, min_width=86, primary_only=True,
+                       junction_window=None, buffer_bytes=16 * 1024 * 1024):
+    """Mapping-control site classes (2026-12), same return value as parse_gff3_introns.
+
+    region='intron' with junction_window=(a, b): the introns parse_gff3_introns keeps (same
+      width rule), restricted to positions a+1..b bp from either splice site (a >= trim_bp).
+      Reads that cover these positions also cover the exon, so their mapping is CDS-like.
+      A filter for mapping quality, not a positional analysis.
+    region='utr': the five_prime_UTR and three_prime_UTR pieces of the primary transcript,
+      minus every position inside a CDS of any transcript (no coding site can leak in).
+      Gene ids carry the class, 'GENE|utr5' or 'GENE|utr3'; the polarized output is
+      written to one file per class with plain gene ids.
+    """
+    if region == 'intron' and junction_window is None:
+        return parse_gff3_introns(gff3_file, trim_bp, min_width, primary_only, buffer_bytes)
+    tx_gene, tx_chrom, tx_strand, tx_primary = {}, {}, {}, {}
+    tx_parts = defaultdict(list)                     # (start, end, feature)
+    cds_all = defaultdict(list)
+    with open(gff3_file, buffering=buffer_bytes) as fh:
+        for line in fh:
+            if line.startswith('#'):
+                continue
+            cols = line.rstrip('\n').split('\t')
+            if len(cols) < 9:
+                continue
+            chrom, feat, strand = cols[0], cols[2], cols[6]
+            if feat not in EXONIC_FEATURES and feat not in ('mRNA', 'transcript'):
+                continue
+            attr = {}
+            for item in cols[8].split(';'):
+                if '=' in item:
+                    k, v = item.split('=', 1)
+                    attr[k.strip()] = v.strip()
+            start, end = int(cols[3]), int(cols[4])
+            if feat in ('mRNA', 'transcript'):
+                tid = attr.get('ID', '')
+                if tid:
+                    tx_gene[tid] = attr.get('Parent', '')
+                    tx_chrom[tid] = chrom
+                    tx_strand[tid] = strand
+                    tx_primary[tid] = attr.get('longest', '') == '1'
+            else:
+                if feat == 'CDS':
+                    cds_all[chrom].append((start, end))
+                for tid in attr.get('Parent', '').split(','):
+                    tid = tid.strip()
+                    if tid:
+                        tx_parts[tid].append((start, end, feat))
+    for chrom in cds_all:
+        cds_all[chrom].sort()
+    use_primary = primary_only and any(tx_primary.values())
+    raw = defaultdict(list)
+    gene_strand = {}
+    n_tx = 0
+    for tid, parts in tx_parts.items():
+        if tid not in tx_gene or (use_primary and not tx_primary.get(tid, False)):
+            continue
+        n_tx += 1
+        gid = short_gene_id(tx_gene[tid])
+        strand = tx_strand[tid]
+        chrom = tx_chrom[tid]
+        if region == 'intron':
+            gene_strand[gid] = strand
+            a, b = junction_window
+            merged = []
+            for s, e, _ in sorted(parts):
+                if merged and s <= merged[-1][1] + 1:
+                    if e > merged[-1][1]:
+                        merged[-1][1] = e
+                else:
+                    merged.append([s, e])
+            for (_, e1), (s2, _) in zip(merged, merged[1:]):
+                o_start, o_end = e1 + 1, s2 - 1
+                if o_end - o_start + 1 < 2 * trim_bp + min_width:
+                    continue
+                left = (o_start + a, o_start + b - 1)
+                right = (o_end - b + 1, o_end - a)
+                if left[1] >= right[0]:
+                    raw[chrom].append((left[0], right[1], gid))
+                else:
+                    raw[chrom].append((left[0], left[1], gid))
+                    raw[chrom].append((right[0], right[1], gid))
+        elif region == 'utr':
+            for s, e, feat in parts:
+                if feat not in ('five_prime_UTR', 'three_prime_UTR'):
+                    continue
+                label = 'utr5' if feat == 'five_prime_UTR' else 'utr3'
+                key = f"{gid}|{label}"
+                gene_strand[key] = strand
+                for ps, pe in _subtract((s, e), cds_all.get(chrom, [])):
+                    raw[chrom].append((ps, pe, key))
+        else:
+            raise ValueError(f"unknown region {region!r}")
+    intervals, n_iv, union_bp = _index_intervals(raw)
+    summary = {'transcripts': n_tx, 'primary_only': use_primary, 'introns': n_iv,
+               'genes': len(set(g for v in intervals.values() for g in v[3])), 'union_bp': union_bp}
     return intervals, gene_strand, summary
 
 
@@ -676,6 +820,12 @@ def main():
                          "for SFS-direction slopes and rare-variant mutation rates in introns")
     ap.add_argument('--polarize-with', default='JUNG1,KONZA', metavar='A,B',
                     help="The two --outgroup names used by --polarized-out (default JUNG1,KONZA)")
+    ap.add_argument('--region', choices=('intron', 'utr'), default='intron',
+                    help="Site class: trimmed introns (default) or UTR exons minus any CDS "
+                         "(mapping control; polarized output split into _utr5 and _utr3 files)")
+    ap.add_argument('--junction-window', default=None, metavar='A,B',
+                    help="Introns only: keep positions A+1..B bp from either splice site "
+                         "(mapping control, e.g. 30,150; A must be >= --trim-bp)")
     ap.add_argument('--allow-variants-only', action='store_true',
                     help="Skip the invariant-site check (results are then NOT per-site)")
     args = ap.parse_args()
@@ -684,9 +834,14 @@ def main():
     sfs_out = args.sfs_out or re.sub(r'\.csv$', '', args.output) + '_sfs_by_gene.csv'
 
     print(f"Parsing GFF3: {args.gff3_file}", file=sys.stderr)
-    intervals, gene_strand, gsum = parse_gff3_introns(
-        args.gff3_file, trim_bp=args.trim_bp, min_width=args.min_width,
-        primary_only=not args.all_isoforms, buffer_bytes=buffer_bytes)
+    jw = None
+    if args.junction_window:
+        jw = tuple(int(x) for x in args.junction_window.split(','))
+        if args.region != 'intron' or len(jw) != 2 or jw[0] < args.trim_bp or jw[1] <= jw[0]:
+            sys.exit("ERROR: --junction-window A,B needs --region intron and trim-bp <= A < B")
+    intervals, gene_strand, gsum = parse_gff3_regions(
+        args.gff3_file, region=args.region, trim_bp=args.trim_bp, min_width=args.min_width,
+        primary_only=not args.all_isoforms, junction_window=jw, buffer_bytes=buffer_bytes)
     print(f"  {gsum['introns']:,} trimmed introns in {gsum['genes']:,} genes from "
           f"{gsum['transcripts']:,} transcripts (primary only: {gsum['primary_only']}); "
           f"{gsum['union_bp']:,} bp", file=sys.stderr)
@@ -772,7 +927,19 @@ def main():
               f"segregating sites, {n_fix:,} fixed on the IM lineage, {n_k:,} segregating with "
               f"the derived allele in {polarize[1]}; ancestral base = {' = '.join(polarize)})",
               file=sys.stderr)
-        write_polarized(pol, args.polarized_out, buffer_bytes)
+        if args.region == 'utr':
+            stem = re.sub(r'\.csv$', '', args.polarized_out)
+            for label in ('utr5', 'utr3'):
+                sub = Counter()
+                for k, c in pol.items():
+                    g, _, lab = k[1].partition('|')
+                    if lab == label:
+                        sub[(k[0], g) + tuple(k[2:])] += c
+                print(f"  {label}: {sum(c for k, c in sub.items() if k[0] == 'S'):,} polarized "
+                      f"segregating sites -> {stem}_{label}.csv", file=sys.stderr)
+                write_polarized(sub, f"{stem}_{label}.csv", buffer_bytes)
+        else:
+            write_polarized(pol, args.polarized_out, buffer_bytes)
     print("Done.", file=sys.stderr)
 
 
