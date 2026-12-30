@@ -265,10 +265,10 @@ composition_halves <- function(pop_sites, genes, min_sites = 30L,
   list(bins = qa[, .(Gene, QA, bin)], half_b = fs[half == 0L & Gene %chin% qa$Gene, .(Gene, pos3)])
 }
 
-sfs_gene_spectra <- function(sites, m = 100L) {
+sfs_gene_spectra <- function(sites, m = 100L, classes = .sfs_classes) {
   #' Projected spectrum of every gene and class: list(genes, M = list(class -> genes x (m-1))).
   #' A group's spectrum is the weighted sum of its genes' rows, so a gene bootstrap
-  #' never re-projects.
+  #' never re-projects. classes: the class labels to tabulate (stage 19 uses finer ones).
   s <- data.table::as.data.table(sites)[n >= m & k > 0L & k < n & !is.na(class)]
   s <- s[, .(count = sum(count)), by = .(Gene, class, n, k)]
   genes <- sort(unique(s$Gene))
@@ -277,7 +277,7 @@ sfs_gene_spectra <- function(sites, m = 100L) {
   if (is.null(dim(P))) P <- matrix(P, nrow = 1)
   s <- merge(s, u, by = c("n", "k"))
   s[, g_id := match(Gene, genes)]
-  M <- lapply(stats::setNames(.sfs_classes, .sfs_classes), function(cl) {
+  M <- lapply(stats::setNames(classes, classes), function(cl) {
     x <- s[class == cl]
     out <- matrix(0, length(genes), m - 1L)
     if (nrow(x)) {

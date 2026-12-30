@@ -54,7 +54,7 @@ for (f in stages) {
   term <- pd[pd$terminal, ]
   i <- which(term$token == "SYMBOL_FUNCTION_CALL")
   prev <- c("", term$token)[i]
-  calls <- unique(term$text[i][!prev %in% c("NS_GET", "NS_GET_INT", "'$'", "'@'")])
+  calls <- unique(gsub("`", "", term$text[i][!prev %in% c("NS_GET", "NS_GET_INT", "'$'", "'@'")]))
   ## functions a stage defines at top level (e.g. .go_dotplot) or locally
   ex <- parse(f)
   for (e in ex) if (is.call(e) && (identical(e[[1]], as.name("<-")) || identical(e[[1]], as.name("="))) &&

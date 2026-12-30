@@ -25,6 +25,7 @@ Every run writes `results/run/`:
 | `sessionInfo.txt` | package versions |
 | `key_numbers.tsv` | the contested numbers the manuscript cites (U, V, S counts, divergence times, two-force contrasts, SFS slopes, hump check, single-copy ratios, misorientation), with intervals and the stage that computed them |
 | `FAILED.tsv` | stage, error and call, if a stage stopped the run |
+| `previous/<run_id>/` | the first four files of earlier runs (`--only` and `--from` replace the current ones) |
 
 Stage 00 also lists every input file with the stage that reads it, and in
 strict mode stops at once if any is missing.
@@ -168,6 +169,44 @@ with 4-fold sites and introns, roughly 2.5x that with the three mapping-control 
 
 Tests: `python3 tests/test_intronic_regions.py`, `python3 tests/test_divergence_utr_tracks.py`.
 
+## Kinds of change (stage 19, 2026-12-24)
+
+Stage 18 fits one force b to every strong-over-weak change. At 4-fold sites that force is
+not uniform: it is largest for changes that gain or lose a CpG and absent from
+transversions that do not touch one. Stage 19 fits one force per kind of change
+(`src/sfs_kind_of_change.R`): transition or transversion, changing a CpG or not, and
+C<->G changes by which allele makes the CpG. It asks whether the CpG preference is
+specific to coding sequence, so the introns, UTRs and splice-proximal introns need the
+two flanking bases of every site. `calculate_intronic_twostatepi.py --context-fasta` adds
+them (columns `prev`, `next`, transcript orientation; the genome must be the VCF's
+reference, or the script stops). At 4-fold sites the stage reads them from the genome.
+
+One command on the login node submits the three extractions (about 75 min each, outputs in
+`data/context/`, nothing else overwritten) and stage 19 after them:
+
+```bash
+bash Bash_scripts/submit_kind_of_change.sh               # DRY_RUN=1 prints the calls only
+AFTER=<job id> bash Bash_scripts/submit_kind_of_change.sh   # a main_CUB run is still going
+```
+
+Stage 19 stops if the new intron table, summed over the flanking bases, is not the table
+stages 15 and 18 used. It needs `fourfold_sites`, `div_sites_tab` and `control_meta`, taken
+from the checkpoint after stage 17 when the one after 18 predates 2026-12-24. Cost: about
+0.7 core-minutes per bootstrap replicate with all five site classes (`SFS_BOOT`, default 500).
+
+| Output (`results/`) | Content |
+|---|---|
+| `sfs_kind_of_change_summary.csv` | every force with its 95% interval, and 4-fold minus each other class (paired bootstrap) |
+| `sfs_transitions_by_neighboring_base.csv` | C<->T by next base, G<->A by previous base |
+| `sfs_kind_of_change_sensitivity.csv` | without singletons; misorientation fixed at 1% |
+| `sfs_kind_of_change_bootstrap.csv` | the replicates |
+| `figure_panels/FigK_*` | the forces by kind, exon count, expression and neighboring base |
+
+What it cannot separate: selection on CpG (methylation included) from a recent rise in the
+rate of every kind of mutation at CpG in coding sequence only. One misorientation rate is
+fitted for all kinds, so a rate that is higher at CpG transitions is not modeled either
+(`outgroup_disagreement_and_misorientation.csv` has the outgroup disagreement).
+
 ## Tests
 
 ```bash
@@ -175,6 +214,9 @@ Rscript tests/test_pipeline_static.R       # seconds: parse, every call resolves
 Rscript tests/test_wright_core.R           # Wright Q, pi, inversion, exact fixed-difference prediction
 Rscript tests/test_sfs_slope_simulation.R  # ~2 min: SFS slope recovers S, ignores mutation bias, misorientation
 python3 tests/test_intronic_polarized.py   # synthetic VCF: --polarized-out counts, strands, outputs unchanged
+python3 tests/test_polarized_context.py    # flanking bases of polarized sites, both strands, all site classes
+Rscript tests/test_sfs_joint_model.R       # joint SFS model: recovers known forces, gradients, bootstrap
+Rscript tests/test_sfs_kind_of_change.R    # by kind of change: CpG tags, neighbors, recovery, bootstrap
 Rscript tests/test_local_bias.R            # S_local recovers S when mutation bias varies with S
 Rscript formal/numeric_crosscheck.R        # R code against the Lean-proved closed forms
 (cd formal/wright_checks && lake build)    # the proofs (Lean 4 + Mathlib in ~/.elan)
@@ -203,6 +245,8 @@ Rscript tests/compare_results.R <results_A> <results_B> [report.tsv]   # two run
 | 15 selection vs mutation | 12.1j-12.1k | reframe: `FigS_sfs_selection_slopes_by_*`, `FigS_composition_mutation_selection_by_*`, `FigS_two_force_composition_by_expression`, `FigS_diversity_hump_corrected`, `FigS_sfs_slopes_4fold_vs_intron_by_*` (the gBGC test), and the tables listed in the stage |
 | 16 preferred frequency | 12.2-12.3 | Fig S3 (`Preferred_Mean_preferred_freq_Partial_Effect.pdf`) |
 | 17 hump by compartment | 14 | the former "hump" claim; superseded by stage 15 (b), see below |
+| 18 joint SFS model | new (2026-12) | the 4-fold vs intron force b, with mapping controls |
+| 19 SFS by kind of change | new (2026-12-24) | the same force split by CpG and transition/transversion (`sfs_kind_of_change_*.csv`, `FigK_*`) |
 
 Not produced by the pipeline: Table 1 (intron and intergenic nucleotide
 frequencies, an AnaCoDa input), Table S4 (sequencing replicates) and Table S8

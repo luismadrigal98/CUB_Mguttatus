@@ -233,6 +233,6 @@ if (exists("fourfold_sites") && file.exists(ipol_file)) {
   rm(list = intersect(c("pr", "p7"), ls()))
   rm(a_n, th_ratio, at4, atI, at_tab, pt_at)
 }
-rm(list = intersect(c("fourfold_sites", "div_sites_tab", "control_meta"), ls()))
+# fourfold_sites, div_sites_tab and control_meta stay alive for stage 19, which removes them.
 rm(ipol_file, gff_file, annot_file, mc_files)
 gc()

@@ -72,6 +72,16 @@ Outputs
     Gene, System (C or G), n, k (count of the focal base), count
     Monomorphic sites are the per-gene columns above: fixed for the focal base
     = n_fixed_X, absent = n_sites - n_seg_X - n_fixed_X.
+--context-fasta FASTA (with --polarized-out): two more columns on the polarized
+    output, prev and next, the reference bases on either side of the site in
+    transcript orientation (N if not A/C/G/T or off the chromosome). A change
+    gains or loses a CpG when its C allele has next = G or its G allele has
+    prev = C; the joint SFS model by kind of change (stage 19 of main_CUB.R)
+    needs this, because the pooled strong-over-weak force differs several-fold
+    between CpG and other changes. The FASTA must be the assembly of the VCF:
+    REF is compared with it at every site used and the run stops, writing
+    nothing, if more than 0.1% disagree. Summed over prev and next, the counts
+    are those of a run without the option.
 
 Author: Luis Javier Madrigal-Roca & John K. Kelly
 """
@@ -97,7 +107,8 @@ D_N, D_OUTC, D_SUBREF, D_FIX, D_FIXC = range(10, 15)
 N_FIELDS_OUT = 15
 
 TALLY_KEYS = ('intronic_lines', 'used', 'used_invariant', 'skip_nonsnp',
-              'skip_format', 'skip_lowcov')
+              'skip_format', 'skip_lowcov', 'context_ref_mismatch')
+MAX_REF_MISMATCH = 0.001                             # --context-fasta vs VCF REF
 
 
 def short_gene_id(gene_id):
@@ -454,6 +465,22 @@ def load_outgroup_track(path):
     return out
 
 
+def load_genome(path, chroms=None):
+    """FASTA -> {chrom: bytes}, upper case; chroms (optional) limits what is kept."""
+    seqs = load_outgroup_track(path)
+    return {c: q.upper() for c, q in seqs.items() if chroms is None or c in chroms}
+
+
+def flanking_bases(seq, pos, minus):
+    """(previous, next) base around the 1-based position pos, in transcript
+    orientation; 'N' where the neighbor is not A/C/G/T or does not exist."""
+    left = _TRACK_BASES.get(seq[pos - 2], 'N') if pos >= 2 else 'N'
+    right = _TRACK_BASES.get(seq[pos], 'N') if pos < len(seq) else 'N'
+    if minus:
+        return COMPLEMENT.get(right, 'N'), COMPLEMENT.get(left, 'N')
+    return left, right
+
+
 def add_divergence(rec, out_base, ref, alt, invariant, ref_hom, alt_hom, k_c, n):
     """One site's outgroup comparison (transcript orientation throughout)."""
     rec[D_N] += 1
@@ -487,7 +514,7 @@ def in_mask(mask, chrom, pos1):
 
 def process_line(line, intervals, gene_strand, min_called, stats, sfs, tally,
                  target_chrom=None, masks=None, mstats=None, outgroups=None,
-                 min_called_outgroup=0, pol=None, polarize=None):
+                 min_called_outgroup=0, pol=None, polarize=None, genome=None):
     if line.startswith('#'):
         return
     f = line.split('\t', 5)
@@ -529,6 +556,15 @@ def process_line(line, intervals, gene_strand, min_called, stats, sfs, tally,
     if n < min_called:
         tally['skip_lowcov'] += 1
         return
+
+    ctx = ()                                         # (prev, next) with --context-fasta
+    if genome is not None:
+        seq = genome.get(chrom, b'')
+        if pos > len(seq) or _TRACK_BASES.get(seq[pos - 1]) != ref:
+            tally['context_ref_mismatch'] += 1
+            ctx = ('N', 'N')
+        else:
+            ctx = flanking_bases(seq, pos, gene_strand.get(gene_id, '+') == '-')
 
     if gene_strand.get(gene_id, '+') == '-':         # transcript orientation
         ref = COMPLEMENT[ref]
@@ -595,6 +631,7 @@ def process_line(line, intervals, gene_strand, min_called, stats, sfs, tally,
     # der, n, k_derived): segregating sites where M. jungermannioides (first
     # outgroup) carries one allele and M. glabratus the other, i.e. polymorphisms
     # whose derived allele the sister lineage carries too (older or shared).
+    # With --context-fasta every key ends in the flanking bases (prev, next).
     if polarize and pol is not None and n >= min_called_outgroup:
         bases = []
         for name in polarize:
@@ -610,15 +647,15 @@ def process_line(line, intervals, gene_strand, min_called, stats, sfs, tally,
             if not monomorphic and {bases[0], bases[1]} == {ref, alt}:
                 anc = bases[0]
                 der, k_der = (alt, alt_hom) if anc == ref else (ref, ref_hom)
-                pol[('K', gene_id, anc, der, n, k_der)] += 1
+                pol[('K', gene_id, anc, der, n, k_der) + ctx] += 1
             return
         anc = bases[0]
         if monomorphic:
             mono = alt if (not invariant and ref_hom == 0) else ref
             if anc == mono:
-                pol[('A', gene_id, anc)] += 1
+                pol[('A', gene_id, anc) + ctx] += 1
             else:
-                pol[('D', gene_id, anc, mono)] += 1
+                pol[('D', gene_id, anc, mono) + ctx] += 1
             return
         if anc == ref:
             der, k_der = alt, alt_hom
@@ -626,8 +663,8 @@ def process_line(line, intervals, gene_strand, min_called, stats, sfs, tally,
             der, k_der = ref, ref_hom
         else:
             return                                   # outgroups carry a third base
-        pol[('A', gene_id, anc)] += 1
-        pol[('S', gene_id, anc, der, n, k_der)] += 1
+        pol[('A', gene_id, anc) + ctx] += 1
+        pol[('S', gene_id, anc, der, n, k_der) + ctx] += 1
 
 
 # ---------------------------------------------------------------------------
@@ -638,11 +675,11 @@ WORKER = {}
 
 
 def worker_init(intervals, gene_strand, min_called, target_chrom, masks=None, outgroups=None,
-                min_called_outgroup=0, polarize=None):
+                min_called_outgroup=0, polarize=None, genome=None):
     WORKER.update(intervals=intervals, gene_strand=gene_strand,
                   min_called=min_called, target_chrom=target_chrom, masks=masks or {},
                   outgroups=outgroups or {}, min_called_outgroup=min_called_outgroup,
-                  polarize=polarize)
+                  polarize=polarize, genome=genome)
 
 
 def process_batch(lines):
@@ -654,7 +691,8 @@ def process_batch(lines):
         process_line(line, WORKER['intervals'], WORKER['gene_strand'],
                      WORKER['min_called'], stats, sfs, tally, WORKER['target_chrom'],
                      WORKER['masks'], mstats, WORKER['outgroups'],
-                     WORKER.get('min_called_outgroup', 0), pol, WORKER.get('polarize'))
+                     WORKER.get('min_called_outgroup', 0), pol, WORKER.get('polarize'),
+                     WORKER.get('genome'))
     return stats, dict(sfs), tally, mstats, dict(pol)
 
 
@@ -684,7 +722,7 @@ def merge_into(acc, part):
 
 def process_vcf(vcf_file, intervals, gene_strand, min_called, target_chrom=None,
                 buffer_bytes=16 * 1024 * 1024, workers=1, batch_size=20000, masks=None,
-                outgroups=None, min_called_outgroup=0, polarize=None):
+                outgroups=None, min_called_outgroup=0, polarize=None, genome=None):
     masks = masks or {}
     outgroups = outgroups or {}
     acc = ({}, defaultdict(int), dict.fromkeys(TALLY_KEYS, 0),
@@ -693,7 +731,7 @@ def process_vcf(vcf_file, intervals, gene_strand, min_called, target_chrom=None,
 
     if workers <= 1:
         worker_init(intervals, gene_strand, min_called, target_chrom, masks, outgroups,
-                    min_called_outgroup, polarize)
+                    min_called_outgroup, polarize, genome)
         batch = []
         with open(vcf_file, buffering=buffer_bytes) as fh:
             for line in fh:
@@ -714,7 +752,7 @@ def process_vcf(vcf_file, intervals, gene_strand, min_called, target_chrom=None,
     with multiprocessing.Pool(processes=workers, initializer=worker_init,
                               initargs=(intervals, gene_strand, min_called,
                                         target_chrom, masks, outgroups,
-                                        min_called_outgroup, polarize)) as pool:
+                                        min_called_outgroup, polarize, genome)) as pool:
         pending, batch = [], []
         with open(vcf_file, buffering=buffer_bytes) as fh:
             for line in fh:
@@ -758,21 +796,22 @@ def write_gene_table(stats, path, buffer_bytes, outgroup=False):
                          if outgroup else "") + "\n")
 
 
-def write_polarized(pol, path, buffer_bytes):
+def write_polarized(pol, path, buffer_bytes, context=False):
     """Polarized intronic spectrum, one CSV (Kind,Gene,anc,der,n,k,count):
     S  segregating, ancestral = both outgroups      Gene,anc,der,n,k_derived,count
     K  segregating, the sister carries the derived  Gene,anc,der,n,k_derived,count
     A  polarizable sites, lines carry the ancestral Gene,anc,,,,sites
-    D  fixed on the IM lineage (anc -> der)         Gene,anc,der,,,count"""
+    D  fixed on the IM lineage (anc -> der)         Gene,anc,der,,,count
+    context (--context-fasta): two more columns, prev and next (flanking bases)."""
+    n_fields = {'A': 3, 'D': 4, 'S': 6, 'K': 6}      # key length before the context
     with open(path, 'w', buffering=buffer_bytes) as out:
-        out.write("Kind,Gene,anc,der,n,k,count\n")
-        for key in sorted(k for k in pol if k[0] == 'A'):
-            out.write(f"A,{key[1]},{key[2]},,,,{pol[key]}\n")
-        for key in sorted(k for k in pol if k[0] == 'D'):
-            out.write(f"D,{key[1]},{key[2]},{key[3]},,,{pol[key]}\n")
-        for kind in ('S', 'K'):
+        out.write("Kind,Gene,anc,der,n,k,count" + (",prev,next" if context else "") + "\n")
+        for kind in ('A', 'D', 'S', 'K'):
+            m = n_fields[kind]
             for key in sorted(k for k in pol if k[0] == kind):
-                out.write(f"{kind},{key[1]},{key[2]},{key[3]},{key[4]},{key[5]},{pol[key]}\n")
+                fields = [str(v) for v in key[:m]] + [''] * (6 - m)
+                tail = ("," + ",".join(key[m:])) if context else ""
+                out.write(f"{','.join(fields)},{pol[key]}{tail}\n")
 
 
 def write_sfs(sfs, path, buffer_bytes):
@@ -820,6 +859,10 @@ def main():
                          "for SFS-direction slopes and rare-variant mutation rates in introns")
     ap.add_argument('--polarize-with', default='JUNG1,KONZA', metavar='A,B',
                     help="The two --outgroup names used by --polarized-out (default JUNG1,KONZA)")
+    ap.add_argument('--context-fasta', default=None, metavar='FASTA',
+                    help="Reference genome of the VCF: adds the flanking bases (prev, next; "
+                         "transcript orientation) to --polarized-out, so changes that gain or "
+                         "lose a CpG can be told from the rest")
     ap.add_argument('--region', choices=('intron', 'utr'), default='intron',
                     help="Site class: trimmed introns (default) or UTR exons minus any CDS "
                          "(mapping control; polarized output split into _utr5 and _utr3 files)")
@@ -867,13 +910,25 @@ def main():
         missing = [nm for nm in polarize if nm not in outgroups]
         if len(polarize) != 2 or missing:
             sys.exit(f"ERROR: --polarized-out needs --outgroup tracks named {args.polarize_with}")
+    genome = None
+    if args.context_fasta:
+        if not polarize:
+            sys.exit("ERROR: --context-fasta only adds columns to --polarized-out; give both")
+        genome = load_genome(args.context_fasta, set(intervals))
+        absent = sorted(set(intervals) - set(genome))
+        print(f"  context: {sum(len(q) for q in genome.values()):,} bp in {len(genome)} sequences "
+              f"from {args.context_fasta}", file=sys.stderr)
+        if absent:
+            sys.exit(f"ERROR: sequences of the annotation missing from {args.context_fasta}: "
+                     f"{', '.join(absent[:5])}{' ...' if len(absent) > 5 else ''}")
     print(f"Processing VCF: {args.vcf_file}  (min_called = {args.min_called}; "
           f"outgroup tables: {args.min_called_outgroup})", file=sys.stderr)
     (stats, sfs, tally, mstats, pol), n_lines = process_vcf(
         args.vcf_file, intervals, gene_strand, args.min_called,
         target_chrom=args.chrom, buffer_bytes=buffer_bytes,
         workers=max(1, args.workers), batch_size=max(1000, args.batch_size), masks=masks,
-        outgroups=outgroups, min_called_outgroup=args.min_called_outgroup, polarize=polarize)
+        outgroups=outgroups, min_called_outgroup=args.min_called_outgroup, polarize=polarize,
+        genome=genome)
 
     used = tally['used']
     inv_share = tally['used_invariant'] / used if used else 0.0
@@ -893,6 +948,15 @@ def main():
           f"(expect ~0.15 and ~0.17)", file=sys.stderr)
     print(f"  C-system segregating sites: {seg_c:,}", file=sys.stderr)
 
+    if genome is not None:
+        mism = tally['context_ref_mismatch'] / used if used else 0.0
+        print(f"  VCF REF != context FASTA:   {tally['context_ref_mismatch']:,} "
+              f"({100 * mism:.4f}% of sites used)", file=sys.stderr)
+        if mism > MAX_REF_MISMATCH:
+            print(f"ERROR: the VCF reference and {args.context_fasta} disagree at more than "
+                  f"{100 * MAX_REF_MISMATCH:g}% of sites: not the same assembly, so the flanking "
+                  "bases would be wrong. Nothing written.", file=sys.stderr)
+            sys.exit(3)
     if inv_share < 0.5 and not args.allow_variants_only:
         print("ERROR: fewer than half of the intronic sites are invariant, so this is "
               "not an all-sites VCF (the *_ready*.vcf files have had invariant sites "
@@ -937,9 +1001,9 @@ def main():
                         sub[(k[0], g) + tuple(k[2:])] += c
                 print(f"  {label}: {sum(c for k, c in sub.items() if k[0] == 'S'):,} polarized "
                       f"segregating sites -> {stem}_{label}.csv", file=sys.stderr)
-                write_polarized(sub, f"{stem}_{label}.csv", buffer_bytes)
+                write_polarized(sub, f"{stem}_{label}.csv", buffer_bytes, context=genome is not None)
         else:
-            write_polarized(pol, args.polarized_out, buffer_bytes)
+            write_polarized(pol, args.polarized_out, buffer_bytes, context=genome is not None)
     print("Done.", file=sys.stderr)
 
 

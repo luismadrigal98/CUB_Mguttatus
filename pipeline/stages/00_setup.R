@@ -108,7 +108,8 @@ pipeline_src_files <- c(
   "intronic_controls.R", "median_cl_boot.R", "merge_2_and_4_to_6_fold.R",
   "neutrality_analysis.R", "partition_polymorphism_by_preference.R", "PSPM.R",
   "preferred_frequency.R", "recombination_expression_control.R",
-  "selection_vs_mutation.R", "sfs_by_preference_class.R", "sfs_joint_model.R", "splitInPartsAux.R",
+  "selection_vs_mutation.R", "sfs_by_preference_class.R", "sfs_joint_model.R",
+  "sfs_kind_of_change.R", "splitInPartsAux.R",
   "theme_custom.R", "tRNA_codon_correlation.R", "trna_supply_validation.R",
   "visualize_codon_usage.R", "wright_msd_framework.R")
 
@@ -141,7 +142,7 @@ data/all_chromosomes.codon_frequencies.txt | 187-line codon counts | 12-16
 data/intron_2_allele.csv | run_intronic_twostate.sh (all-sites VCF) | 06, 13-15
 data/intron_sfs_by_gene.csv | run_intronic_twostate.sh | 13
 data/Mguttatusvar_IM767_887_v2.1.gene.gff3 | Phytozome | 13
-data/Mguttatusvar_IM767_887_v2.0.fa | Phytozome | 13
+data/Mguttatusvar_IM767_887_v2.0.fa | Phytozome | 13, 19
 data/all_chromosomes.pi_per_gene_feature.txt | calculate_pi_by_feature.py | 13
 data/divergence/fourfold_sites.tsv.gz | run_divergence_by_gene.sh | 14-15
 data/divergence/intron_divergence_by_gene.tsv | run_divergence_by_gene.sh | 14
@@ -150,7 +151,8 @@ data/divergence/zerofold_sites.tsv.gz | run_divergence_by_gene.sh | 14
 data/divergence/summary_by_chrom.tsv | run_divergence_by_gene.sh | 14
 data/intron_2_allele_JUNG1.csv | run_intronic_twostate.sh with OUTGROUPS | 14-15
 data/intron_2_allele_KONZA.csv | run_intronic_twostate.sh with OUTGROUPS | 14-15
-data/intron_polarized_sfs.csv | run_intronic_twostate.sh with OUTGROUPS (2026-11-26+) | 15
+data/intron_polarized_sfs.csv | run_intronic_twostate.sh with OUTGROUPS (2026-11-26+) | 15, 18
+data/context/intron_polarized_sfs.csv | submit_kind_of_change.sh (2026-12-24+) | 19
 data/all_chromosomes.pi_by_compartment.txt | calculate_pi_by_feature.py | 17
 ")
 pipeline_inputs$present <- file.exists(pipeline_inputs$file)

@@ -168,6 +168,16 @@ run_pipeline <- function(args = character()) {
   dir.create(.run_dir, showWarnings = FALSE, recursive = TRUE)
   git <- .git_commit()
   run_id <- format(Sys.time(), "%Y%m%d-%H%M%S")
+  ## The records of the run before this one are kept: a partial rerun (--only) would
+  ## otherwise replace the commit, inputs and timings behind most of results/.
+  old_info <- file.path(.run_dir, "run_info.tsv")
+  if (file.exists(old_info)) {
+    old_id <- sub("^run_id\t", "", readLines(old_info, n = 1L))
+    keep <- file.path(.run_dir, "previous", old_id)
+    dir.create(keep, showWarnings = FALSE, recursive = TRUE)
+    f <- file.path(.run_dir, c("run_info.tsv", "input_manifest.tsv", "stage_timings.tsv", "sessionInfo.txt"))
+    file.copy(f[file.exists(f)], keep, overwrite = TRUE)
+  }
   writeLines(c(sprintf("run_id\t%s", run_id), sprintf("git_commit\t%s", git$commit),
                sprintf("git_dirty\t%s", git$dirty), sprintf("args\t%s", paste(args, collapse = " ")),
                sprintf("stages\t%s", paste(sel, collapse = ",")), sprintf("R\t%s", R.version.string),

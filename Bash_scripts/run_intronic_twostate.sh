@@ -72,7 +72,12 @@ POLARIZED_OUT=${POLARIZED_OUT:-$(dirname "$OUT")/intron_polarized_sfs.csv}
 # Mapping controls (2026-12): REGION=utr (UTR exons minus any CDS; needs the UTR outgroup
 # tracks) or JUNCTION_WINDOW=30,150 (intronic positions 31-150 bp from a splice site).
 # Give them their own OUT and POLARIZED_OUT so the intronic outputs are not overwritten.
+# Flanking bases (2026-12-24; stage 19 of main_CUB.R): CONTEXT_FASTA=<reference genome of
+# the VCF> adds prev,next to the polarized output. Write these runs to data/context/.
 REGION_ARGS=()
+if [[ -n "${CONTEXT_FASTA:-}" ]]; then
+  [[ -f "$CONTEXT_FASTA" ]] || { echo "ERROR: context FASTA not found: $CONTEXT_FASTA" >&2; exit 1; }
+fi
 [[ -n "${REGION:-}" ]] && REGION_ARGS+=(--region "$REGION")
 [[ -n "${JUNCTION_WINDOW:-}" ]] && REGION_ARGS+=(--junction-window "$JUNCTION_WINDOW")
 MASK_ARGS=()
@@ -86,6 +91,10 @@ for m in ${OUTGROUPS:-}; do
 done
 if [[ " ${OUTGROUPS:-} " == *" JUNG1="* && " ${OUTGROUPS:-} " == *" KONZA="* ]]; then
   MASK_ARGS+=(--polarized-out "$POLARIZED_OUT" --polarize-with JUNG1,KONZA)
+  [[ -n "${CONTEXT_FASTA:-}" ]] && MASK_ARGS+=(--context-fasta "$CONTEXT_FASTA")
+elif [[ -n "${CONTEXT_FASTA:-}" ]]; then
+  echo "ERROR: CONTEXT_FASTA needs OUTGROUPS with JUNG1 and KONZA (it annotates the polarized output)" >&2
+  exit 1
 fi
 
 echo "Job: ${SLURM_JOB_ID:-local}"
@@ -96,6 +105,7 @@ echo "SFS_OUT: $SFS_OUT"
 echo "CPUS: $CPUS, workers: $WORKERS, buffer_mb: $BUFFER_MB, batch_size: $BATCH_SIZE"
 echo "trim_bp: $TRIM_BP, min_width: $MIN_WIDTH, min_called: $MIN_CALLED, outgroup tables: $MIN_CALLED_OUTGROUP"
 echo "region: ${REGION:-intron}  junction window: ${JUNCTION_WINDOW:-none}"
+echo "context FASTA: ${CONTEXT_FASTA:-none}"
 echo "masks: ${MASKS:-none}"
 echo "outgroups: ${OUTGROUPS:-none}"
 echo "polarized intronic spectrum: $( [[ " ${MASK_ARGS[*]-} " == *"--polarized-out"* ]] && echo "$POLARIZED_OUT" || echo none )"
