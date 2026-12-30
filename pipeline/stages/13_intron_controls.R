@@ -17,7 +17,7 @@
 # reference-sequence composition test (12.1f) needs only the genome.
 
 # Regions. The trough here is the stretch of falling C content before the
-# crossover, kept apart from it; the partition's trough (1.8-2.2) shares its top
+# crossover, kept apart from it; the partition's dip (PARTITION_DIP) shares its top
 # category with the post-crossover region. Elite is a subset of post-crossover,
 # which is why the bootstrap below computes each region's indices separately.
 # Every bootstrap below reseeds the generator. Save its state here and restore
@@ -28,7 +28,7 @@ rng_state_controls <- get(".Random.seed", envir = .GlobalEnv)
 
 CONTROL_REGIONS <- list(
   bulk           = c(-Inf, PARTITION_BULK_MAX),
-  trough         = c(1.4, 2.0),
+  trough         = PARTITION_TROUGH,
   post_crossover = c(PARTITION_CROSSOVER, Inf),
   elite          = c(PARTITION_ELITE_MIN, Inf)
 )
@@ -45,13 +45,16 @@ control_meta <- data.table::as.data.table(msd_data)[
 control_meta_local <- control_meta[n_intron_local > 0 & is.finite(S_local),
                                    .(Gene, Mean_Log10_Exp, S = S_local, Q0 = Q0_local, Q4, n4, pi4)]
 
-# The polarisation below takes C as the preferred base of every four-fold family.
-# That is this study's result (Section 8.2); stop if a rerun changes it.
+# The polarization below takes C as the preferred base of every four-fold family
+# with a call. That is this study's result (Section 8.2); stop if a rerun changes it.
+# CGN (Arg_4) has no call since 2026-12-30 and is not in S. Its sites stay in the
+# site tables: the spectra compare bases (C, G, A/T), not preferred codons.
 {
   pref4 <- data.table::as.data.table(preferred_detection$preferred)[
-    Family %in% FOURFOLD_PREFIX]
-  if (nrow(pref4) != length(FOURFOLD_PREFIX) || any(pref4$Third_base != "C"))
-    stop("[12.1e] the SFS tests assume C is preferred in all eight four-fold families; ",
+    Family %in% setdiff(FOURFOLD_PREFIX, S_EXCLUDED_FAMILIES)]
+  if (nrow(pref4) != length(setdiff(FOURFOLD_PREFIX, S_EXCLUDED_FAMILIES)) ||
+      any(pref4$Third_base != "C") || any(pref4$Call != "preferred"))
+    stop("[12.1e] the SFS tests assume C is preferred in every four-fold family in S; ",
          "Section 8.2 now says otherwise: ",
          paste(pref4$Family, pref4$Third_base, sep = "=", collapse = ", "))
   rm(pref4)
@@ -228,7 +231,7 @@ cat(sprintf("[Composition] %d genes with trimmed introns; genome-wide intronic A
 
 gene_q <- control_meta[n4 >= 20, .(Gene, Q4, n4, Exp = Mean_Log10_Exp)]
 intron_comp_use <- intron_ref_comp[n >= 200]
-comp_by_cat <- composition_exon_vs_intron(gene_q, intron_comp_use)
+comp_by_cat <- composition_exon_vs_intron(gene_q, intron_comp_use, bulk_max = PARTITION_BULK_MAX)
 data.table::fwrite(comp_by_cat, "./results/C_content_4fold_vs_intron_by_category.csv")
 # Fig 7B: standalone half-width panel for the figure assembly.
 p_fig7b <- plot_composition_exon_vs_intron(comp_by_cat) +
@@ -310,7 +313,7 @@ pi_shared_uptick <- pi_intron_vs_4fold_by_category(
   "data/all_chromosomes.pi_per_gene_feature.txt", control_meta,
   bulk_max = PARTITION_BULK_MAX)
 data.table::fwrite(pi_shared_uptick, "./results/pi_intron_vs_4fold_by_expression_category.csv")
-print(data.table::dcast(pi_shared_uptick[Exp_cat >= 1.6], Exp_cat ~ Sequence,
+print(data.table::dcast(pi_shared_uptick[Exp_cat >= PARTITION_DIP[1]], Exp_cat ~ Sequence,
                         value.var = "rel_to_bulk")[
   , lapply(.SD, function(z) round(z, 3))])
 

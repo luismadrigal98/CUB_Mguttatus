@@ -386,7 +386,7 @@ plot_S_wright_by_expression <- function(tab, barrier = 1, title = NULL) {
     geom_point(data = tab, aes(Exp_cat, mean_S), colour = "#3B7DD8", size = 2) +
     scale_x_continuous(breaks = brk, labels = scales::number_format(accuracy = 0.1)) +
     coord_cartesian(ylim = c(-1.5, 3)) +
-    labs(x = expression("Mean expression (log"[10] * " CPM)"),
+    labs(x = expression("Mean expression (log"[10] * " FPKM)"),
          y = expression(S[Wright]), title = title) +
     theme_custom()
   pB <- ggplot(tab, aes(Exp_cat, 100 * above)) +

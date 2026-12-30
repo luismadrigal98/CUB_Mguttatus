@@ -103,7 +103,7 @@ pipeline_src_files <- c(
   "check_cds.R", "codon_deviation_coefficient_analysis.R", "codon_quant.R",
   "codons_counter.R", "cohens_d_calc.R", "CUB_g_test.R", "cub_summary.R",
   "derivation_gamma_from_polymorphism.R", "detect_preferred_codons.R",
-  "divergence_controls.R", "enhanced_biplot.R", "GAM_wrappers.R",
+  "divergence_controls.R", "enhanced_biplot.R", "expression_profiles.R", "GAM_wrappers.R",
   "gene_name_extractor.R", "integrate_intronic_polymorphism.R",
   "intronic_controls.R", "median_cl_boot.R", "merge_2_and_4_to_6_fold.R",
   "neutrality_analysis.R", "partition_polymorphism_by_preference.R", "PSPM.R",
@@ -130,6 +130,8 @@ file | made_by | stage
 data/plant_preferred_codons.txt | literature table | 00, 09
 data/Mguttatusvar_IM767_887_v2.1.cds_primaryTranscriptOnlyClean.fa | Phytozome CDS | 01
 data/compiled_expression_IM767.txt | expression compilation | 01
+data/expression_libraries.tsv | make_expression_input_tables.R | 01
+data/expression_transcript_length.tsv | make_expression_input_tables.R | 01
 data/all_chromosomes.bygene.pi.txt | calculate_pi.py | 03
 data/CAI_Reference_Set_Mguttatus.txt | reference genes | 04
 data/Mguttatusvar_IM767_887_v2.0_tRNA_filtered.txt | tRNAscan | 05, 10

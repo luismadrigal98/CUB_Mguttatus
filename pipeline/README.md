@@ -104,6 +104,59 @@ condition under which misorientation inflates the slope; detailed balance in the
 three-class chain holding iff Kolmogorov's cycle condition. `formal/numeric_crosscheck.R`
 checks the R functions against these forms (58 checks).
 
+## Expression measure, breadth and Arg CGN (2026-12-30)
+
+Stage 01 used to average log10(CPM + 1) over all 29 libraries. Ten of them are shallow
+PacBio Iso-Seq libraries (all five pools, five of the eight leaf libraries), and CPM is
+not corrected for transcript length. Breadth counted libraries, not tissues.
+
+| Column (name unchanged) | Before | Now (`src/expression_profiles.R`) |
+|---|---|---|
+| `Mean_Log10_Exp` | mean of log10(CPM + 1), 29 libraries | log10(FPKM + 1) on the annotated transcript length, 19 Illumina libraries, averaged over replicates, then lines, then the 8 tissues |
+| `Max_Log10_Exp` | highest library | highest of the 8 tissue means |
+| `Exp_breadth` | libraries above 1 CPM (0 to 29) | tissues above 1 CPM (0 to 8) |
+| `Geom_Mean_CPM` | | renamed `Geom_Mean_FPKM` |
+
+`data/compiled_expression_IM767.txt` is unchanged (AnaCoDa reads it). The library table and
+the lengths, `data/expression_libraries.tsv` and `data/expression_transcript_length.tsv`, come
+from `miscellanea_code/make_expression_input_tables.R`, which also checks the matrix against the
+Salmon files. The reads were quantified on IM62 transcripts, so the lengths are those.
+
+What follows from the new scale:
+
+- **Expression windows** (`PARTITION_*`, now in stage 01). Moved by the share of genes above
+  each limit, before any curve was drawn on the new scale: bulk 1.2 to 1.0, trough 1.4-2.0 to
+  1.2-1.8, dip 1.8-2.2 to 1.6-2.0, crossover 2.2 to 2.0, elite 2.4 to 2.2. The crossover was
+  read off the old curve; in the scratch run the new one reaches zero around 1.6-1.8 and 2.0 is the first
+  category clearly above it.
+  The functions in `src/` no longer carry defaults for these limits.
+- **Expression groups** of stages 15 and 18 are now by gene rank (`expression_groups()`: thirds,
+  with the top third split at the 90th and 98th percentiles). The fixed log10 bins would have
+  left 67 genes in the top one.
+- **Smooths on breadth** have at most 8 or 9 distinct values, fewer than mgcv's default basis:
+  `k` is set (`smooth_k()`), and the fixed breadth levels in plots are 1, 4 and 8.
+
+**Arg CGN has no preferred codon** (`S_EXCLUDED_FAMILIES`, stage 05) and is out of S, of the
+preferred/unpreferred classes and of the tRNA comparison. Stage 05 refits each leading codon against
+its best rival of the other base class (C/G vs A/T) and writes `preferred_codon_head_to_head.csv`. CGC
+and CGT cannot be told apart with either measure, and no gene encodes the tRNA that pairs exactly with
+CGC. Gly GGC over GGT is also borderline (0.20, 95% CI -0.02 to 0.43) but stays in: 35 genes encode the
+tRNA that pairs exactly with GGC and none the one for GGT. Without Gly as well, S >= 1 in 16.7% of genes
+and not 16.3% (rank correlation 0.97). Analyses that compare bases and not preferred codons (4-fold
+diversity, the site-frequency spectra, divergence) still use all eight 4-fold families.
+
+**What to expect from the first full run** (from a scratch run with few bootstraps). The excess of
+preferred over unpreferred polymorphism above the crossover grows from +6.9% to +18.6%, because long
+genes that CPM ranked too high leave the top group, and the dip before the crossover (-5.8%) disappears.
+That larger number is not by itself stronger evidence of selection for preferred codons. Against the
+A/T control the preferred pairs barely gain (C/W minus A/T: +8.5 points before, +11.4 [2.3, 21.5] now);
+what grows is the lag of the G/W pairs (G/W minus A/T: -11.0 before, -25.7 [-35.5, -15.6] now). The new
+top genes are short (median CDS 708 nt, 1,134 nt for all genes), so quote the contrast next to its
+length-matched version (`pipeline/exploratory/expression_measures_2026-12-30/`, script 13).
+
+Checkpoints now carry a data version (`.data_version` in `runtime.R`), and one written before this
+change is refused: run every stage from 00.
+
 ## The next cluster run
 
 The intronic script gained `--polarized-out` (2026-11-26): the intronic spectrum
@@ -217,6 +270,7 @@ python3 tests/test_intronic_polarized.py   # synthetic VCF: --polarized-out coun
 python3 tests/test_polarized_context.py    # flanking bases of polarized sites, both strands, all site classes
 Rscript tests/test_sfs_joint_model.R       # joint SFS model: recovers known forces, gradients, bootstrap
 Rscript tests/test_sfs_kind_of_change.R    # by kind of change: CpG tags, neighbors, recovery, bootstrap
+Rscript tests/test_expression_profiles.R   # expression level, maximum, breadth; windows; smooths on breadth
 Rscript tests/test_local_bias.R            # S_local recovers S when mutation bias varies with S
 Rscript formal/numeric_crosscheck.R        # R code against the Lean-proved closed forms
 (cd formal/wright_checks && lake build)    # the proofs (Lean 4 + Mathlib in ~/.elan)
@@ -228,7 +282,7 @@ Rscript tests/compare_results.R <results_A> <results_B> [report.tsv]   # two run
 | Stage | Former section | Manuscript items (output in `results/`) |
 |---|---|---|
 | 00 setup | 1-2 | packages, modules, globals, plant preferred-codon table |
-| 01 data | 3 | CDS, codon counts, expression (`Expression_Profiles_Summary.csv`) |
+| 01 data | 3 | CDS, codon counts, expression (`Expression_Profiles_Summary.csv`), expression windows of stages 11-15 |
 | 02 CUB metrics, CDC | 4-5 | Fig 1 (`codon_usage_barplot.pdf`, `pr2_plot.pdf`); Fig S1 (`neutrality_plot.pdf`, `enc_plot.pdf`); Table S1 (G-test) |
 | 03 CDC vs expression | 5.5-6 | Fig 2 (`GAM_Interaction_Predictions_CDC.pdf`); Fig S4 (`CDC_detrended_Medians_CI.pdf`) |
 | 04 CAI | 7 | Fig S2 (`CAI_by_expression_group_Median_CI.pdf`) |

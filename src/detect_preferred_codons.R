@@ -301,6 +301,37 @@ detect_preferred_codons <- function(codon_counts,
 }
 
 
+separate_base_class <- function(codon_table, codon_counts, gene_meta, genetic_code, ...) {
+  #' Is the leading codon of a family separable from its best rival that ends in the
+  #' other base class (C/G against A/T)?
+  #'
+  #' `Separated` in detect_preferred_codons() compares two confidence intervals, which
+  #' ignores that the shares of one family are not independent. Here the two codons
+  #' are refitted alone, so the regime contrast is on log(leader / rival) and its
+  #' standard error is the right one for the difference.
+  #'
+  #' @param codon_table `codon_table` of detect_preferred_codons().
+  #' @param codon_counts,gene_meta,genetic_code,... as given to detect_preferred_codons().
+  #' @return data.table(Family, Leader, Rival, Gap, Gap_CI_low, Gap_CI_high,
+  #'   Separated_from_other_class). Two-codon families whose codons differ in base
+  #'   class repeat their own contrast.
+  #' ___________________________________________________________________________
+  strong <- function(b) b %in% c("C", "G")
+  tab <- data.table::as.data.table(codon_table)[Converged == TRUE][order(Family, -Slope_contrast)]
+  pairs <- tab[, .(Leader = Codon[1L], Rival = Codon[strong(Third_base) != strong(Third_base[1L])][1L]), by = Family]
+  pairs <- pairs[!is.na(Rival)]
+  counts <- as.data.frame(codon_counts)
+  out <- data.table::rbindlist(lapply(seq_len(nrow(pairs)), function(i) {
+    two <- c(pairs$Leader[i], pairs$Rival[i])
+    if (tab[Family == pairs$Family[i], .N] == 2L)
+      return(tab[Codon == two[1L], .(Gap = Slope_contrast, Gap_CI_low = Contrast_CI_low, Gap_CI_high = Contrast_CI_high)])
+    fit <- detect_preferred_codons(counts[, c("Gene_name", two)], gene_meta,
+                                   stats::setNames(rep(pairs$Family[i], 2L), two), verbose = FALSE, ...)
+    fit$codon_table[Codon == two[1L], .(Gap = Slope_contrast, Gap_CI_low = Contrast_CI_low, Gap_CI_high = Contrast_CI_high)]
+  }))
+  cbind(pairs, out)[, Separated_from_other_class := Gap_CI_low > 0][]
+}
+
 elite_vs_bulk_contrast <- function(codon_counts, gene_meta, genetic_code,
                                    expression_var = "Mean_Log10_Exp",
                                    elite_quantile = 0.99,
@@ -464,7 +495,7 @@ plot_codon_regimes <- function(bin_table, families = NULL, output_file = NULL,
     ggplot2::scale_colour_manual(values = nucleotide_palette("DNA"),
                                  name = "Third-position base") +
     ggplot2::labs(title = title,
-                  x = expression("Mean expression (log"[10] * " CPM)"),
+                  x = expression("Mean expression (log"[10] * " FPKM)"),
                   y = "Share within synonymous family") +
     theme_custom() +
     # Larger type throughout (Referee 1): the figure is 19 small panels and is

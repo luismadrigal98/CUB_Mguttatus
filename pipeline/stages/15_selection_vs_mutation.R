@@ -42,14 +42,15 @@ if (exists("div_sites_tab") && exists("t_exact") && length(t_exact) > 0) {
   #     C both over A+T) is strongest in lowly expressed genes and falls with
   #     expression; C over G, the GC-conservative contrast gBGC cannot produce,
   #     is the only component that rises at the top.
-  tf <- two_force_composition(pol, control_meta, "data/intron_2_allele.csv")
+  tf <- two_force_composition(pol, control_meta, "data/intron_2_allele.csv",
+                              trough = PARTITION_TROUGH, top_min = PARTITION_ELITE_MIN)
   data.table::fwrite(tf, "./results/two_force_composition.csv")
   data.table::fwrite(attr(tf, "top_minus_trough"), "./results/two_force_top_minus_trough.csv")
   print(data.table::dcast(tf[grouping == "expression"], group ~ stat, value.var = "est")[
     , lapply(.SD, function(z) if (is.numeric(z)) round(z, 2) else z)])
   with(attr(tf, "top_minus_trough"), for (i in seq_along(stat)) {
-    cat(sprintf("[12.1k] top (>= 2.4) minus trough (1.4-2.0): %-8s %+.2f [%+.2f, %+.2f]\n",
-                stat[i], est[i], lo[i], hi[i]))
+    cat(sprintf("[12.1k] top (>= %.1f) minus trough (%.1f-%.1f): %-8s %+.2f [%+.2f, %+.2f]\n",
+                PARTITION_ELITE_MIN, PARTITION_TROUGH[1], PARTITION_TROUGH[2], stat[i], est[i], lo[i], hi[i]))
     cub_report(sprintf("two-force %s, top minus trough", stat[i]), est[i], lo[i], hi[i])
   })
   for (i in which(sv_slopes$grouping == "expression" & sv_slopes$pair %in% c("W->C", "W->G")))
@@ -143,7 +144,8 @@ if (exists("div_sites_tab") && exists("t_exact") && length(t_exact) > 0) {
   #     - the selection tests binned on S_local (stage 06), not S_Wright;
   #     - the reversibility of mutation among C, G and A+T, on which the
   #       two-force decomposition rests (Kolmogorov's cycle condition).
-  tf_gene <- two_force_composition(pol, control_meta, "data/intron_2_allele.csv", baseline = "gene")
+  tf_gene <- two_force_composition(pol, control_meta, "data/intron_2_allele.csv", baseline = "gene",
+                                   trough = PARTITION_TROUGH, top_min = PARTITION_ELITE_MIN)
   data.table::fwrite(tf_gene, "./results/two_force_composition_gene_baseline.csv")
   data.table::fwrite(attr(tf_gene, "top_minus_trough"), "./results/two_force_top_minus_trough_gene_baseline.csv")
   with(attr(tf_gene, "top_minus_trough"), for (i in seq_along(stat)) {
@@ -153,7 +155,8 @@ if (exists("div_sites_tab") && exists("t_exact") && length(t_exact) > 0) {
   })
   sl_local <- sfs_direction_slopes(pol, control_meta_local, "S")
   dc_local <- decompose_composition(pol, control_meta_local, "data/intron_2_allele.csv", "S")
-  tf_local <- two_force_composition(pol, control_meta_local, "data/intron_2_allele.csv")[grouping == "S"]
+  tf_local <- two_force_composition(pol, control_meta_local, "data/intron_2_allele.csv",
+                                    trough = PARTITION_TROUGH, top_min = PARTITION_ELITE_MIN)[grouping == "S"]
   data.table::fwrite(sl_local, "./results/sfs_direction_slopes_by_S_local.csv")
   data.table::fwrite(dc_local, "./results/composition_mutation_selection_decomposition_by_S_local.csv")
   data.table::fwrite(tf_local, "./results/two_force_composition_by_S_local.csv")
@@ -200,7 +203,7 @@ if (exists("div_sites_tab") && exists("t_exact") && length(t_exact) > 0) {
     sub <- ak[axis == ax]
     save_figure_panel(plot_akashi(sub) +
                         labs(x = if (ax == "S_Wright") expression(S[Wright] * " bin") else
-                          expression("Expression level category (log"[10] * ")")),
+                          "Genes by expression rank"),
                       paste0("FigS_mcdonald_kreitman_by_", ax), width = 11, height = 4.6)
   }
   for (i in which(ak$axis == "expression" & ak$pair %in% c("W->C", "G->C")))

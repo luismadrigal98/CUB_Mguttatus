@@ -57,6 +57,16 @@ cub_report <- function(key, value, lo = NA_real_, hi = NA_real_, note = "") {
 .stage_dir      <- file.path(.pipeline_dir, "stages")
 .run_dir        <- file.path("results", "run")
 .checkpoint_dir <- file.path("results", "checkpoints")
+## Written into every checkpoint and required on loading. Change it when a quantity
+## keeps its name but not its meaning, so a resumed run cannot mix two versions
+## (2026-12-30: Mean_Log10_Exp, Max_Log10_Exp and Exp_breadth went from CPM over 29
+## libraries to FPKM over 19 Illumina libraries and 8 tissues).
+.data_version <- "expression 2026-12-30"
+.check_data_version <- function(ck, p) {
+  if (!identical(ck$data_version, .data_version))
+    stop(sprintf("checkpoint %s holds an older version of the data (%s, need '%s'): run every stage from 00", p,
+                 if (is.null(ck$data_version)) "no version" else ck$data_version, .data_version))
+}
 
 pipeline_stages <- function() {
   f <- sort(list.files(.stage_dir, pattern = "^[0-9]{2}_.*\\.R$", full.names = TRUE))
@@ -137,7 +147,8 @@ pipeline_stages <- function() {
   ## The RNG state travels with the checkpoint, so a resumed run continues the
   ## same stream as an uninterrupted one.
   rng <- if (exists(".Random.seed", envir = globalenv())) get(".Random.seed", envir = globalenv()) else NULL
-  saveRDS(list(objects = env, rng = rng, stage = id, saved = Sys.time()), .checkpoint_path(id))
+  saveRDS(list(objects = env, rng = rng, stage = id, saved = Sys.time(),
+               data_version = .data_version), .checkpoint_path(id))
   invisible(objs)
 }
 
@@ -146,6 +157,7 @@ pipeline_stages <- function() {
   if (!file.exists(p))
     stop(sprintf("checkpoint %s not found: run the pipeline up to stage %s first", p, id))
   ck <- readRDS(p)
+  .check_data_version(ck, p)
   list2env(ck$objects, envir = globalenv())
   if (!is.null(ck$rng)) assign(".Random.seed", ck$rng, envir = globalenv())
   message(sprintf("[pipeline] loaded checkpoint after stage %s (%d objects, saved %s)",

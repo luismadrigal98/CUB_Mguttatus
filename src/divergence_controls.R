@@ -159,7 +159,7 @@ pi_d_by_S <- function(gene_tab, meta, U, V, measure = "C",
 }
 
 pi_d_by_expression <- function(gene_tab, meta, measure = "tot", bin_width = 0.2,
-                               bulk_max = 1.2, min_genes = 40L, min_d_n = 20L,
+                               bulk_max, min_genes = 40L, min_d_n = 20L,
                                n_boot = 2000L, seed = 1L) {
   #' pi, d and pi / d per expression category, relative to the drift-dominated
   #' bulk (categories <= bulk_max), bootstrapped jointly. Separates a mutational
@@ -452,7 +452,7 @@ divergence_per_gene <- function(fourfold_sites, zerofold_div, intron_div, intron
   g[]
 }
 
-divergence_raw_by_expression <- function(gd, meta, bin_width = 0.2, bulk_max = 1.2,
+divergence_raw_by_expression <- function(gd, meta, bin_width = 0.2, bulk_max,
                                          min_sites = 20L, min_genes = 40L) {
   #' Raw divergence (p, substitutions per aligned site) and its Jukes-Cantor
   #' correction at 0-fold, 4-fold and intronic sites, per expression category,
@@ -763,7 +763,7 @@ plot_pi_d_components <- function(tab, title = NULL) {
 # Referee 2's partition figure, per unit of neutral rate
 # ---------------------------------------------------------------------------
 
-partition_scaled_by_neutral <- function(partition_genes, gf, bulk_max = 1.2, min_genes = 40L,
+partition_scaled_by_neutral <- function(partition_genes, gf, bulk_max, min_genes = 40L,
                                         n_boot = 2000L, seed = 1L) {
   #' Both polymorphism classes (pi per 4-fold site; partition_genes from
   #' gene_level_partition_table()) per expression category relative to the bulk,
@@ -1255,7 +1255,7 @@ zerofold_divergence_by_gene <- function(zerofold_sites, zf_pop, taxon) {
 
 divergence_counting_by_expression <- function(pop_sites, div_sites, meta, taxon, intron_div,
                                               intron_comp, zerofold = NULL, zerofold_div = NULL,
-                                              bin_width = 0.2, bulk_max = 1.2, min_sites = 20L,
+                                              bin_width = 0.2, bulk_max, min_sites = 20L,
                                               min_genes = 40L) {
   #' Raw divergence (differences per aligned site, no correction) per expression
   #' category, for one outgroup, counted two ways on the SAME sites:

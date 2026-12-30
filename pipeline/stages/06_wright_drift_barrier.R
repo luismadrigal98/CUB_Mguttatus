@@ -43,8 +43,10 @@
 # parameter.  That is why the drift barrier, the selection group and the GO
 # enrichment survive the move off AnaCoDa unchanged.
 
-fourfold_families_msd <- c("Ala", "Gly", "Pro", "Thr", "Val",
-                           "Leu_4", "Ser_4", "Arg_4")
+# Families without a preferred codon (S_EXCLUDED_FAMILIES, stage 05: Arg CGN) are out
+# of the numerator and of the denominator of Q.
+fourfold_families_msd <- setdiff(c("Ala", "Gly", "Pro", "Thr", "Val",
+                                   "Leu_4", "Ser_4", "Arg_4"), S_EXCLUDED_FAMILIES)
 fourfold_codons_msd <- names(genetic_code_dna_long)[
   genetic_code_dna_long %in% fourfold_families_msd
 ]
@@ -56,12 +58,7 @@ preferred_per_AA <- preferred_codons_call |>
                    Preferred_Codon = Preferred_Codons,
                    Preferred_Base  = substr(Preferred_Codons, 3, 3))
 
-# Arg_4 used to be absent here: AnaCoDa's preferred Arg codon (AGG) belongs to
-# Arg_2, so the 4-fold Arg family had no ROC call and CGC was substituted by
-# hand as a "defensible default".  The expression-regime detector resolves
-# Arg_4 directly and returns CGC (regime contrast +0.43, FDR 5e-04), so the
-# hand-patch is no longer needed — the value is now estimated, not assumed.
-# The check is kept as a guard rather than a fallback.
+# Every family left in S must have a call: no default is ever substituted.
 
 missing_fourfold_families <- setdiff(fourfold_families_msd, preferred_per_AA$AA)
 if (length(missing_fourfold_families) > 0) {
@@ -813,7 +810,7 @@ saveRDS(
     codon_usage     = codon_usage,
     exp_complete    = exp_complete,
     genetic_code    = genetic_code_dna_long,
-    preferred       = preferred_detection$preferred,
+    preferred       = preferred_detection$preferred[Call == "preferred"],   # Arg CGN has no call
     barrier_colors  = c("Selection" = "#E41A1C", "Nearly neutral" = "gray",
                         "Drift" = "#377EB8")
   ),

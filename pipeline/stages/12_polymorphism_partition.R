@@ -22,9 +22,7 @@
 # conditional measure is flat-to-declining in both classes; the elevation lives
 # in the DENSITY of segregating sites.
 
-# Region boundaries (PARTITION_BULK_MAX, PARTITION_ELITE_MIN,
-# PARTITION_CROSSOVER) are defined at the top of Section 12: 12.1b-bis uses them
-# first.
+# Region boundaries (PARTITION_*) are defined in stage 01.
 
 polymorphism_sites <- classify_fourfold_polymorphism(
   codon_freq_file  = "data/all_chromosomes.codon_frequencies.txt",
@@ -80,12 +78,12 @@ partition_pooled <- pool_partition_contrast(partition_genes, list(
   "drift-dominated bulk" = c(-Inf, PARTITION_BULK_MAX),
   "post-crossover"       = c(PARTITION_CROSSOVER, Inf)
 ), n_boot = 50000L)
-# The trough (1.8-2.2) is quoted in the Results ("5.8% less diverse through the
+# The dip (PARTITION_DIP; 1.8-2.2 on the CPM scale) is quoted in the Results ("5.8% less diverse through the
 # trough") but was never computed here. Its own call, so the two regions above
-# keep their bootstrap draws; it is reported, not plotted (it shares category
-# 2.2 with the post-crossover region).
+# keep their bootstrap draws; it is reported, not plotted (it shares its top
+# category with the post-crossover region).
 partition_pooled <- rbind(partition_pooled,
-  pool_partition_contrast(partition_genes, list(trough = c(1.8, PARTITION_CROSSOVER)),
+  pool_partition_contrast(partition_genes, list(trough = PARTITION_DIP),
                           n_boot = 50000L))
 data.table::fwrite(partition_pooled,
                    "./results/polymorphism_partition_pooled_regions.csv")
@@ -155,7 +153,7 @@ rm(p_partition_classes, p_partition_contrast)
   top_cat <- max(pd$Exp_cat)
   for (cl in c("pref/non-pref", "non-pref/non-pref")) {
     a  <- pd[Class == cl]
-    tr <- a[Exp_cat >= 1.4 & Exp_cat <= 2.2]
+    tr <- a[Exp_cat >= PARTITION_TROUGH[1] & Exp_cat <= PARTITION_CROSSOVER]
     lo <- min(tr$pi_per_site); hi <- a[Exp_cat == top_cat]$pi_per_site
     cat(sprintf("[Partition] %-18s trough %.5f (cat %.1f) -> cat %.1f %.5f = %+.1f%%\n",
                 cl, lo, tr$Exp_cat[which.min(tr$pi_per_site)], top_cat, hi,

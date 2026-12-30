@@ -1,3 +1,8 @@
+#' Basis size of a one-dimensional smooth: mgcv's default of 10, or the number of
+#' distinct values when there are fewer (expression breadth takes 0 to 8, and
+#' s() with its default stops on it).
+smooth_k <- function(x) min(10L, length(unique(x[!is.na(x)])))
+
 #' Analyze Non-Linearity of Predictor
 #' 
 #' Evaluates linear vs non-linear behavior by comparing a GLM-style GAM 
@@ -18,7 +23,7 @@ analyze_nonlinearity <- function(resp, pred, data, family = betar(link = "logit"
     # Linear model (GLM equivalent in GAM framework)
     form_linear <- as.formula(paste0(resp, " ~ ", pred))
     # Non-linear model (Smooth spline)
-    form_smooth <- as.formula(paste0(resp, " ~ s(", pred, ")"))
+    form_smooth <- as.formula(sprintf("%s ~ s(%s, k = %d)", resp, pred, smooth_k(data[[pred]])))
     
     # 2. Fit Models using the SAME engine (mgcv::gam)
     # This ensures AIC is calculated using the same likelihood definitions
@@ -80,7 +85,7 @@ analyze_nonlinearity_suite <- function(resp, predictors, data, family = betar())
     tryCatch({
       # 1. Formulas
       f_lin <- as.formula(paste0(resp, " ~ ", p))
-      f_sm  <- as.formula(paste0(resp, " ~ s(", p, ")"))
+      f_sm  <- as.formula(sprintf("%s ~ s(%s, k = %d)", resp, p, smooth_k(data[[p]])))
       
       # 2. Fit with mgcv
       m_lin <- mgcv::gam(f_lin, data = data, family = family, method = "REML")

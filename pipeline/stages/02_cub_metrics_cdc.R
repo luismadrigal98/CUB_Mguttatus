@@ -23,7 +23,7 @@ integrated_data <- dplyr::left_join(exp_complete |> dplyr::select(Gene_name,
                                                                   Max_Log10_Exp,
                                                                   Mean_Log10_Exp,
                                                                   Exp_breadth,
-                                                                  Geom_Mean_CPM), 
+                                                                  Geom_Mean_FPKM), 
                                     cub_results$enc_results, 
                                     by = dplyr::join_by(Gene_name)) |>
   na.exclude()

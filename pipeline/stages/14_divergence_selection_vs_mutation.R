@@ -55,7 +55,7 @@ if (file.exists(div_sites) && file.exists(div_intr)) {
   print(pd_S[, .(Outgroup, Sequence, Sbin, n_genes, mean_S = round(mean_S, 2),
                  pi_d = round(pd_rel, 3), CI = sprintf("[%.3f, %.3f]", pd_lo, pd_hi),
                  Wright = round(pred_pd, 3), d_rel = round(d_rel, 3), Wright_d = round(pred_d, 3))])
-  print(pd_E[Exp_cat >= 1.6, .(Outgroup, Sequence, Exp_cat, n_genes, pi_rel = round(pi_rel, 3),
+  print(pd_E[Exp_cat >= PARTITION_DIP[1], .(Outgroup, Sequence, Exp_cat, n_genes, pi_rel = round(pi_rel, 3),
                                d_rel = round(d_rel, 3), pi_d = round(pd_rel, 3),
                                CI = sprintf("[%.3f, %.3f]", pd_lo, pd_hi))])
 
@@ -72,12 +72,14 @@ if (file.exists(div_sites) && file.exists(div_intr)) {
   # by S. 4-fold pi/d alone understates selection, because linked selection is
   # stronger in high-S genes and lowers pi/d in both classes (intronic pi/d falls
   # to ~0.92 at S ~ 1.2). Mutation in any form and linked selection predict 1.
-  # S is not monotone with expression (rho ~ -0.12; it dips through categories
-  # 1.4-2.2), so the test is repeated within expression strata.
+  # S is not monotone with expression (it dips through the trough), so the test is
+  # repeated within expression strata.
   dbl_strata <- list("All genes" = c(-Inf, Inf),
                      "Expression below 0.6" = c(-Inf, 0.4),
-                     "Bulk (0.6 to 1.2)" = c(0.6, PARTITION_BULK_MAX),
-                     "High (1.4 and above)" = c(1.4, Inf))
+                     "Bulk" = c(0.6, PARTITION_BULK_MAX),
+                     "High" = c(PARTITION_TROUGH[1], Inf))
+  names(dbl_strata)[3:4] <- c(sprintf("Bulk (0.6 to %.1f)", PARTITION_BULK_MAX),
+                              sprintf("High (%.1f and above)", PARTITION_TROUGH[1]))
   pd_dbl <- data.table::rbindlist(lapply(names(pd_genes), function(tx) {
     tb <- pd_genes[[tx]]
     if (!"Introns, same genes" %in% names(tb)) return(NULL)

@@ -357,7 +357,7 @@ plot_exon_intron_pi_ratio <- function(tab, title = NULL, vs_S0 = TRUE, y_max = 2
 
 pi_intron_vs_4fold_by_category <- function(pi_feature_file, gene_meta,
                                            expression_var = "Mean_Log10_Exp",
-                                           bin_width = 0.2, bulk_max = 1.2,
+                                           bin_width = 0.2, bulk_max,
                                            min_genes = 40L) {
   #' Site-weighted total pi of introns and of 4-fold sites per expression
   #' category, each relative to its own drift-dominated bulk. Whatever part of

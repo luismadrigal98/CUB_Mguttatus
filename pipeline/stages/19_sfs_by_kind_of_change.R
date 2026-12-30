@@ -24,7 +24,9 @@
 if (!all(vapply(c("fourfold_sites", "div_sites_tab", "control_meta"), exists, logical(1)))) {
   ck17 <- file.path("results", "checkpoints", "after_17.rds")
   if (file.exists(ck17)) {
-    ck17 <- readRDS(ck17)$objects
+    ck17 <- readRDS(ck17)
+    .check_data_version(ck17, "after_17.rds")
+    ck17 <- ck17$objects
     ck17 <- ck17[intersect(c("fourfold_sites", "div_sites_tab", "control_meta"), names(ck17))]
     list2env(ck17, envir = globalenv())
     message("[19] taken from the checkpoint after stage 17: ", paste(names(ck17), collapse = ", "))

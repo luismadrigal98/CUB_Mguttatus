@@ -63,8 +63,34 @@ preferred_detection <- detect_preferred_codons(
   verbose         = FALSE
 )
 
-preferred_codons <- preferred_detection$preferred |>
-  dplyr::filter(Call == "preferred") |>
+# Leading codon against its best rival of the other base class (C/G vs A/T) ----
+preferred_head_to_head <- separate_base_class(
+  preferred_detection$codon_table, codon_usage, integrated_data, genetic_code_dna_long,
+  expression_var = "Mean_Log10_Exp", composition_var = "GC12", tail_quantile = 0.99, bulk_quantile = 0.50)
+data.table::fwrite(preferred_head_to_head, "./results/preferred_codon_head_to_head.csv")
+with(preferred_head_to_head, for (i in which(!Separated_from_other_class))
+  cat(sprintf("[Preferred codons] %s: %s not separated from %s, gap %.2f [%.2f, %.2f]\n",
+              Family[i], Leader[i], Rival[i], Gap[i], Gap_CI_low[i], Gap_CI_high[i])))
+
+# Arg CGN has no call and is left out of S (author's decision, 2026-12-30). CGC and
+# CGT are not separable with the old expression measure (0.13 [-0.12, 0.38]) or the
+# new one (which puts CGT first); CGT rises over the whole expression range; and no
+# tRNA gene has the GCG anticodon, the inosine tRNA reads both. CGN is 5.5% of 4-fold
+# codons. The head-to-head test alone does not decide it: Gly is borderline on the new
+# measure (GGC over GGT 0.20 [-0.02, 0.43]) and stays in, because the genome has 35 genes
+# for the tRNA that pairs exactly with GGC and none for GGT; for CGC it has none.
+S_EXCLUDED_FAMILIES <- "Arg_4"
+{
+  back <- preferred_head_to_head[Family %in% S_EXCLUDED_FAMILIES & Separated_from_other_class == TRUE]
+  if (nrow(back)) message("[Preferred codons] excluded from S but now separated, reconsider: ",
+                          paste(back$Family, back$Leader, collapse = ", "))
+  rm(back)
+}
+preferred_detection$preferred[Family %in% S_EXCLUDED_FAMILIES,
+                              Call := "unresolved (C- and T-ending codons not separated)"]
+preferred_called <- preferred_detection$preferred[Call == "preferred"]
+
+preferred_codons <- preferred_called |>
   dplyr::transmute(
     AA = Family,
     aa = Family,
@@ -133,7 +159,7 @@ trna_supply <- trna_supply_by_codon(
 )
 
 trna_validation <- validate_preferred_by_trna(
-  preferred_detection$preferred, trna_supply, genetic_code_dna_long
+  preferred_called, trna_supply, genetic_code_dna_long
 )
 
 data.table::fwrite(trna_supply,               "./results/trna_supply_by_codon.csv")
@@ -152,8 +178,8 @@ cat(sprintf("  Inosine-dominated (no tRNA support for the C-ending call): %s\n",
             paste(trna_validation$summary$inosine_dominated_families, collapse = ", ")))
 
 plot_trna_supply_vs_preference(
-  trna_supply[Family %in% preferred_detection$preferred$Family],
-  preferred_detection$preferred,
+  trna_supply[Family %in% preferred_called$Family],
+  preferred_called,
   output_file = "./results/trna_supply_vs_preference.pdf"
 )
 
@@ -165,6 +191,6 @@ data.table::fwrite(preferred_bins, "./results/codon_share_by_expression_bin.csv"
 plot_codon_regimes(preferred_bins,
                    output_file = "./results/codon_share_expression_regimes.pdf")
 plot_preferred_codon_slopes(preferred_detection$codon_table,
-                            preferred_detection$preferred,
+                            preferred_called,
                             output_file = "./results/preferred_codon_regime_contrast.pdf")
 

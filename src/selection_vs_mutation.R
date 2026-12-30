@@ -19,7 +19,8 @@
 #                                yardsticks, exact Wright predictions
 #   pi_d_by_site_class()         pi/d for C, C/W, G/W, A/T, A/G/T and introns
 #                                (fixed differences), the controls for pi/d
-# Grouping: S_Wright bins or expression categories (0.4 wide, top pooled at 2.4).
+# Grouping: S_Wright bins or five expression groups by gene rank (expression_groups(),
+# src/expression_profiles.R).
 
 .acgt <- c("A", "C", "G", "T")
 
@@ -28,8 +29,8 @@
   if (by == "S") {
     m[, grp := cut(S, c(-Inf, 0.25, 0.5, 0.75, 1, 1.5, Inf), right = FALSE)]
   } else {
-    m[, grp := cut(Mean_Log10_Exp, c(-Inf, 0.2, 0.6, 1.0, 1.4, 1.8, 2.2, Inf),
-                   labels = c("0.0", "0.4", "0.8", "1.2", "1.6", "2.0", "2.4+"))]
+    m <- m[!is.na(Mean_Log10_Exp)]
+    m[, grp := expression_groups(Mean_Log10_Exp)]
   }
   m[!is.na(grp), .(Gene, grp)]
 }
@@ -260,7 +261,7 @@ plot_sfs_slopes <- function(tab) {
     scale_x_continuous(breaks = seq_along(levels(d$group)), labels = levels(d$group)) +
     scale_colour_brewer(palette = "Dark2", name = NULL) +
     labs(x = if (d$grouping[1] == "S") expression(S[Wright] * " bin") else
-           expression("Expression level category (log"[10] * ")"),
+           "Genes by expression rank",
          y = "Selection from the unfolded spectrum (slope)") +
     theme_custom() + theme(legend.position = "top", axis.text.x = element_text(angle = 0, hjust = 0.5))
 }
@@ -282,7 +283,7 @@ plot_decomposition <- function(tab) {
     scale_x_continuous(breaks = seq_along(levels(d$group)), labels = levels(d$group)) +
     scale_colour_brewer(palette = "Set1", name = NULL) +
     labs(x = if (d$grouping[1] == "S") expression(S[Wright] * " bin") else
-           expression("Expression level category (log"[10] * ")"), y = "Log-odds") +
+           "Genes by expression rank", y = "Log-odds") +
     theme_custom() + theme(legend.position = "top", axis.text.x = element_text(angle = 45, hjust = 1))
 }
 
@@ -302,7 +303,7 @@ plot_decomposition <- function(tab) {
 }
 
 two_force_composition <- function(pol, meta, intron_comp, n_boot = 500L, seed = 7L,
-                                  trough = c(1.4, 2.0), top_min = 2.4,
+                                  trough, top_min, pool_at = 2.4,
                                   baseline = c("genome", "gene"), min_intron_sites = 200L) {
   #' Selection for C and for G separately: log-odds of C and of G against W
   #' (A+T) at 4-fold sites (mean line frequencies), minus the intronic log-odds
@@ -310,7 +311,7 @@ two_force_composition <- function(pol, meta, intron_comp, n_boot = 500L, seed = 
   #' the difference. C over G is GC-conservative, so GC-biased gene conversion
   #' cannot produce it (Galtier et al. 2018, MBE 35:1092); the strong-over-weak
   #' components can. By S_Wright bin and by 0.2-wide expression category (top
-  #' pooled at 2.6), genes with >= 20 4-fold sites, intervals from resampling
+  #' pooled at `pool_at`), genes with >= 20 4-fold sites, intervals from resampling
   #' genes within the group.
   #' Attribute "top_minus_trough": each quantity at expression >= top_min minus
   #' its value through the trough (expression in `trough`), gene bootstrap.
@@ -335,7 +336,7 @@ two_force_composition <- function(pol, meta, intron_comp, n_boot = 500L, seed = 
     if (baseline == "gene") { c0 <- sum(s$cI) / sum(s$nI); g0 <- sum(s$gI) / sum(s$nI); w0 <- 1 - c0 - g0 }
     c(S_C = log(C / W) - log(c0 / w0), S_G = log(G / W) - log(g0 / w0), C_over_G = log(C / G) - log(c0 / g0)) }
   g[, `:=`(Sbin = cut(S, c(-Inf, 0, 0.25, 0.5, 0.75, 1, 1.5, 2, Inf), right = FALSE),
-           Ecat = pmin(round(round(E / 0.2) * 0.2, 1), 2.6))]
+           Ecat = pmin(round(round(E / 0.2) * 0.2, 1), pool_at))]
   one <- function(grouping, grp_col) {
     lv <- if (is.factor(g[[grp_col]])) levels(droplevels(g[[grp_col]])) else sort(unique(g[[grp_col]]))
     data.table::rbindlist(lapply(lv, function(k) {
@@ -679,7 +680,7 @@ plot_sfs_slopes_4fold_vs_intron <- function(tab) {
     scale_x_continuous(breaks = seq_along(levels(d$group)), labels = levels(d$group)) +
     scale_colour_manual(values = c("4-fold sites" = "#1F78B4", "Introns, same genes" = "#7F7F7F"), name = NULL) +
     labs(x = if (d$grouping[1] == "S") expression(S[Wright] * " bin") else
-           expression("Expression level category (log"[10] * ")"),
+           "Genes by expression rank",
          y = "Selection from the unfolded spectrum (slope)") +
     theme_custom() + theme(legend.position = "top", axis.text.x = element_text(angle = 45, hjust = 1))
 }
@@ -834,7 +835,7 @@ plot_akashi <- function(tab) {
     scale_x_continuous(breaks = seq_along(levels(d$group)), labels = levels(d$group)) +
     scale_colour_manual(values = c("4-fold sites" = "#1F78B4", "Introns, same genes" = "#7F7F7F"), name = NULL) +
     labs(x = if (d$grouping[1] == "S") expression(S[Wright] * " bin") else
-           expression("Expression level category (log"[10] * ")"),
+           "Genes by expression rank",
          y = expression(ln(D[fav] / D[unf]) - ln(P[fav] / P[unf]))) +
     theme_custom() + theme(legend.position = "top", axis.text.x = element_text(angle = 45, hjust = 1))
 }

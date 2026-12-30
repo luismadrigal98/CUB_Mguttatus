@@ -44,7 +44,7 @@ known <- c(ls(env, all.names = TRUE),
                                      "tools", "parallel", "future", "future.apply", "tibble"),
                                    rownames(installed.packages())), getNamespaceExports)),
            ls(baseenv(), all.names = TRUE),
-           "cub_require", "cub_strict", "cub_report", "run_pipeline",   # pipeline/runtime.R
+           "cub_require", "cub_strict", "cub_report", "run_pipeline", ".check_data_version",   # pipeline/runtime.R
            "set_environment",                             # sourced first by stage 00
            ".",                                           # data.table's alias for list()
            "italic", "bold", "plain", "bolditalic", "hat", "bar", "frac", "atop")  # plotmath

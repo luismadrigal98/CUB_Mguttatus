@@ -398,18 +398,18 @@ plot_preference_asymmetry <- function(category_table, intron_table = NULL,
     guides(colour = guide_legend(nrow = 3), fill = guide_legend(nrow = 3))
 }
 
-composition_exon_vs_intron <- function(gene_q, intron_comp, bin_width = 0.2,
+composition_exon_vs_intron <- function(gene_q, intron_comp, bulk_max, bin_width = 0.2,
                                        min_genes = 40L, n_boot = 2000L, seed = 1L) {
   #' C content at 4-fold sites (population Q) and in the introns of the same
   #' genes (reference sequence), per expression category, relative to the
-  #' drift-dominated bulk (category <= 1.2). Gene-bootstrap intervals.
+  #' drift-dominated bulk (category <= bulk_max). Gene-bootstrap intervals.
   #' @param gene_q data.table: Gene, Q4, n4, Exp.
   #' @param intron_comp data.table: Gene, C, n (intronic base counts).
   set.seed(seed)
   d <- merge(gene_q, intron_comp[, .(Gene, C, n)], by = "Gene")
   d[, Exp_cat := round(round(Exp / bin_width) * bin_width, 1)]
-  b4 <- d[Exp_cat <= 1.2, sum(Q4 * n4) / sum(n4)]
-  bI <- d[Exp_cat <= 1.2, sum(C) / sum(n)]
+  b4 <- d[Exp_cat <= bulk_max, sum(Q4 * n4) / sum(n4)]
+  bI <- d[Exp_cat <= bulk_max, sum(C) / sum(n)]
   out <- d[, {
     f <- function(i) c(sum(Q4[i] * n4[i]) / sum(n4[i]) / b4, sum(C[i]) / sum(n[i]) / bI)
     pt <- f(seq_len(.N)); bs <- replicate(n_boot, f(sample.int(.N, .N, TRUE)))

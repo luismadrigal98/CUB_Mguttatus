@@ -71,7 +71,7 @@ integrated_data[CDC == 0, CDC := 0.0001]
 
 for (pred in predictors) {
     
-  form_gam <- as.formula(paste0("CDC ~ s(", pred, ")"))
+  form_gam <- as.formula(sprintf("CDC ~ s(%s, k = %d)", pred, smooth_k(integrated_data[[pred]])))
   model_gam <- gam(form_gam, data = integrated_data, 
                    family = betar(link = "logit"),
                    method = "REML",
@@ -106,7 +106,7 @@ m_null <- gam(CDC ~ 1,
 # Model 1: Additive (Independent effects)
 # Hypothesis: Each predictor affects CUB independently.
 
-m_additive <- gam(CDC ~ s(Max_Log10_Exp) + s(Exp_breadth) + s(CDS_length_nt),
+m_additive <- gam(CDC ~ s(Max_Log10_Exp) + s(Exp_breadth, k = N_TISSUES) + s(CDS_length_nt),
                   data = integrated_data |> dplyr::filter(Exp_breadth > 0,                                           Pi_mean_4fold > 0), 
                   family = betar(link = "logit"), 
                   method = "REML",
@@ -148,7 +148,7 @@ selection_table <- do.call(rbind, lapply(names(model_list), function(n) {
 # We hold CDS Length constant at the mean to isolate the interaction
 # Visual of the predictions of the model
 p_effects <- plot_predictions(m_interaction, 
-                              condition = c("Max_Log10_Exp", "Exp_breadth"), 
+                              condition = list("Max_Log10_Exp", Exp_breadth = c(1, N_TISSUES / 2, N_TISSUES)), 
                               newdata = datagrid(
                                 CDS_length_nt = mean((integrated_data |> dplyr::filter(Exp_breadth > 0,                                           Pi_mean_4fold > 0))$CDS_length_nt)),
                               type = "response") + 
@@ -162,7 +162,7 @@ p_effects <- plot_predictions(m_interaction,
   scale_fill_brewer(palette = "Dark2", name = "Expression breadth (tissues)") + 
   scale_color_brewer(palette = "Dark2", name = "Expression breadth (tissues)") +
   labs(y = "Predicted CDC",
-       x = expression("Maximum expression (log"[10] * " CPM)"))
+       x = expression("Maximum expression (log"[10] * " FPKM)"))
 
 ggsave("./results/GAM_Interaction_Predictions_CDC.pdf", 
        plot = p_effects, width = 10, height = 6)

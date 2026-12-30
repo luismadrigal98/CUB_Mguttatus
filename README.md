@@ -104,6 +104,7 @@ The pipeline will:
 - **Expression data**:
   - `./data/bud_gene_expression_cpm_remapped.txt`
   - `./data/leaf_gene_expression_mean_cpm_renamed.txt`
+  - `./data/compiled_expression_IM767.txt` (CPM per library), `./data/expression_libraries.tsv` (line, tissue, platform) and `./data/expression_transcript_length.tsv`: the inputs of `main_CUB.R`
 - **VCF files**: For polymorphism analysis (one per chromosome)
 - **GFF3 annotation**: `./data/Mguttatusvar_IM767_887_v2.1.gene.gff3`
 - **tRNA data**: `./data/Mguttatusvar_IM767_887_v2.0_tRNA_filtered.txt`

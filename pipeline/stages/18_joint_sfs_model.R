@@ -105,9 +105,9 @@ if (exists("fourfold_sites") && file.exists(ipol_file)) {
 
   # groupings -----------------------------------------------------------------------
   q99 <- stats::quantile(gmeta$E, 0.99); q98 <- stats::quantile(gmeta$E, 0.98)
-  gmeta[, expr_bin := sprintf("%.1f", pmin(floor(E / 0.4) * 0.4, 2.4))]
+  gmeta[, expr_bin := as.character(expression_groups(E))]   # rank groups: 0.4-wide log bins leave 67 genes on top
   gmeta[, exon4 := data.table::fcase(n_ex == 1, "1", n_ex <= 4, "2-4", n_ex <= 8, "5-8", default = "9+")]
-  gmeta[, expr3 := as.character(cut(E, c(-Inf, 0.8, 1.6, Inf), labels = c("low", "mid", "high")))]
+  gmeta[, expr3 := as.character(cut(rank(E) / .N, c(0, 0.44, 0.83, 1), include.lowest = TRUE, labels = c("low", "mid", "high")))]   # shares of genes below 0.8 and 1.6 on the CPM scale
   gmeta[, tail := data.table::fcase(E >= q99, "top 1%", E >= q98, "top 1-2%", default = "rest")]
   groups <- list(
     pooled = rbind(gmeta[, .(Gene, group = "all genes")], gmeta[n_ex > 1, .(Gene, group = "multi-exon genes")],
@@ -177,6 +177,7 @@ if (exists("fourfold_sites") && file.exists(ipol_file)) {
                gmeta[, .(Gene, expr_bin)], by = "Gene")
   at_tab <- rbind(at4[, .(site_class = "4-fold sites", sites = .N, theta_ratio = th_ratio(n, k, 1)), by = expr_bin],
                   atI[, .(site_class = "Introns", sites = sum(count), theta_ratio = th_ratio(n, k, count)), by = expr_bin])
+  at_tab[, expr_bin := factor(expr_bin, levels = levels(expression_groups(gmeta$E)))]
   data.table::setorder(at_tab, site_class, expr_bin)
   data.table::fwrite(at_tab, "./results/at_theta_ratio_by_expression.csv")
   for (i in seq_len(nrow(at_tab))) cub_report(sprintf("A/T theta_pi/theta_W, %s, expression %s", at_tab$site_class[i], at_tab$expr_bin[i]),
@@ -194,7 +195,7 @@ if (exists("fourfold_sites") && file.exists(ipol_file)) {
       ggplot2::geom_hline(yintercept = 0, linetype = 2, colour = "gray60") +
       ggplot2::geom_pointrange(ggplot2::aes(ymin = b_lo, ymax = b_hi), position = ggplot2::position_dodge(0.5), size = 0.3) +
       ggplot2::scale_colour_manual(values = sc_cols, name = NULL, drop = TRUE,
-                                   guide = ggplot2::guide_legend(order = 1)) +
+                                   guide = ggplot2::guide_legend(order = 1, nrow = 2)) +
       ggplot2::labs(x = xlab, y = "Strong-over-weak force, b = 4Ns") +
       theme_custom() + ggplot2::theme(legend.position = "top", axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
   }
@@ -202,7 +203,7 @@ if (exists("fourfold_sites") && file.exists(ipol_file)) {
   pa <- panel("pooled", NULL, c("all genes", "multi-exon genes", "intronless genes", "single-copy genes"))
   pb <- panel("composition", "Gene bin by C content of half of its 4-fold sites", paste0("Q", 1:6))
   pc <- panel("exons", "CDS exons", c("1", "2", "3-4", "5-7", "8-12", "13+"))
-  pe <- panel("expression", expression("Expression level category (log"[10] * ")"), sprintf("%.1f", seq(0, 2.4, 0.4)))
+  pe <- panel("expression", "Genes by expression rank", levels(expression_groups(gmeta$E)))
   ggplot2::ggsave("./results/figure_panels/Fig8A_sfs_b_pooled_controls.pdf", pa, width = 6, height = 4)
   ggplot2::ggsave("./results/figure_panels/Fig8B_sfs_b_by_composition_split_half.pdf", pb, width = 6, height = 4)
   ggplot2::ggsave("./results/figure_panels/Fig8C_sfs_b_by_exon_count.pdf", pc, width = 6, height = 4)
@@ -227,7 +228,7 @@ if (exists("fourfold_sites") && file.exists(ipol_file)) {
     ggplot2::geom_hline(yintercept = 1, linetype = 2, colour = "gray60") + ggplot2::geom_line() + ggplot2::geom_point() +
     ggplot2::scale_colour_manual(values = c("4-fold sites" = "#2C7FB8", "Introns" = "gray45"), name = NULL,
                                  guide = ggplot2::guide_legend(order = 1)) +
-    ggplot2::labs(x = expression("Expression level category (log"[10] * ")"), y = expression(theta[pi] / theta[W] * ", A/T sites")) +
+    ggplot2::labs(x = "Genes by expression rank", y = expression(theta[pi] / theta[W] * ", A/T sites")) +
     theme_custom() + ggplot2::theme(legend.position = "top")
   ggplot2::ggsave("./results/figure_panels/FigS_at_theta_ratio_4fold_vs_intron.pdf", pt_at, width = 5.5, height = 4)
   rm(list = intersect(c("pr", "p7"), ls()))

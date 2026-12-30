@@ -54,7 +54,7 @@ preferred_models <- fit_codon_gam_suite(
   data = integrated_data |> dplyr::filter(Exp_breadth > 0,                                           Pi_mean_4fold > 0),
   model_list = alist(
     Null        = ~ 1,
-    Additive    = ~ s(Max_Log10_Exp) + s(Exp_breadth) + s(Total_Codons),
+    Additive    = ~ s(Max_Log10_Exp) + s(Exp_breadth, k = N_TISSUES) + s(Total_Codons),
     Interaction = ~ te(Max_Log10_Exp, Exp_breadth) + s(Total_Codons),
     Complex     = ~ te(Max_Log10_Exp, Exp_breadth, Total_Codons)
   ),
@@ -71,6 +71,7 @@ run_posteriori_gam_analysis(model = preferred_models[["Complex"]],
                               dplyr::filter(Exp_breadth > 0,                                           Pi_mean_4fold > 0),
                             focal_pred = "Max_Log10_Exp", 
                             interact_pred = "Exp_breadth",
+                            interact_levels = c(1, N_TISSUES / 2, N_TISSUES),
                             third_pred = NULL,
                             response_name = "Mean_preferred_freq",
                             prefix = "Preferred")
@@ -218,7 +219,7 @@ pred_grid_pref_broad <- expand.grid(
   log10_length  = seq(min(contour_data$log10_length, na.rm = TRUE),
                       max(contour_data$log10_length, na.rm = TRUE),
                       length.out = 200),
-  Exp_breadth = 33) # Holding breadth constant (broadly expressed genes)
+  Exp_breadth = N_TISSUES) # Holding breadth constant (expressed in every tissue)
 
 pred_grid_pref_narrow <- expand.grid(
   Max_Log10_Exp = seq(min(contour_data$Max_Log10_Exp, na.rm = TRUE),
@@ -227,7 +228,7 @@ pred_grid_pref_narrow <- expand.grid(
   log10_length  = seq(min(contour_data$log10_length, na.rm = TRUE),
                       max(contour_data$log10_length, na.rm = TRUE),
                       length.out = 200),
-  Exp_breadth = 1) # Holding breadth constant (narrowly expressed genes)
+  Exp_breadth = 1) # Holding breadth constant (expressed in one tissue)
 
 # Shared (x, y) grid for plotting; the two predictions only differ in Exp_breadth
 pred_grid_pref <- pred_grid_pref_broad[, c("Max_Log10_Exp", "log10_length")]
@@ -248,7 +249,7 @@ p_pref_contour <- ggplot(pred_grid_pref,
     name = "Freq.\npreferred"
   ) +
   labs(
-    x = expression(log[10](Max~Expression~CPM)),
+    x = expression(log[10](Max~Expression~FPKM)),
     y = expression(log[10](Gene~Length~"(codons)"))
   ) +
   theme_custom() +
@@ -272,7 +273,7 @@ p_pref_contour <- ggplot(pred_grid_pref,
     name = "Freq.\npreferred"
   ) +
   labs(
-    x = expression(log[10](Max~Expression~CPM)),
+    x = expression(log[10](Max~Expression~FPKM)),
     y = expression(log[10](Gene~Length~"(codons)"))
   ) +
   theme_custom() +

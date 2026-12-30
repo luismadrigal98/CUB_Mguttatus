@@ -26,16 +26,8 @@
 # Memory cleanup: polymorphism raw data (now joined into integrated_data) ---
 rm(pi_data)
 
-# Expression regions used throughout Section 12 (12.1b-bis, 12.1c, 12.1e-h).
-# Defined here, before their first use: they used to sit in 12.1c, after
-# 12.1b-bis had already read them, which only worked in an interactive session
-# that still held them and failed on the first clean run (2026-11-14).
-# The crossover sits at 2.2, so the elite region starts at the first category
-# above it; the bulk is every category at or below the last one where the
-# unpreferred/unpreferred class is still ahead.
-PARTITION_BULK_MAX  <- 1.2
-PARTITION_ELITE_MIN <- 2.4
-PARTITION_CROSSOVER <- 2.2
+# Expression regions used throughout Section 12 (PARTITION_BULK_MAX, _TROUGH, _DIP,
+# _CROSSOVER, _ELITE_MIN) are defined in stage 01, next to the expression measure.
 
 # 12.1) Expression-ranked 4-fold π analysis (Kelly replication) ----
 # Bin genes into groups of ~1000 ranked by Mean_Log10_Exp, calculate

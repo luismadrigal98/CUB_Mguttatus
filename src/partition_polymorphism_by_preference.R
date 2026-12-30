@@ -37,6 +37,10 @@ classify_fourfold_polymorphism <- function(codon_freq_file,
 
   fourfold <- c("Ala", "Gly", "Pro", "Thr", "Val", "Leu_4", "Ser_4", "Arg_4")
   pref <- data.table::as.data.table(preferred_codons)[Family %in% fourfold]
+  # A family without a preferred codon has no preferred/unpreferred class: its sites
+  # leave the numerator and the denominator.
+  if ("Call" %in% names(pref)) pref <- pref[Call == "preferred"]
+  fourfold <- intersect(fourfold, pref$Family)
   pref_base <- stats::setNames(substr(pref$Preferred_Codon, 3, 3), pref$Family)
 
   d <- data.table::fread(codon_freq_file,
@@ -427,8 +431,8 @@ gene_level_partition_table <- function(site_table, gene_meta,
 
 
 bootstrap_partition_contrast <- function(gene_table,
-                                         bulk_max  = 1.2,
-                                         elite_min = 2.4,
+                                         bulk_max,
+                                         elite_min,
                                          elite_max = Inf,
                                          n_boot    = 10000L,
                                          conf      = 0.95,
@@ -539,7 +543,7 @@ pair_type_pi_by_gene <- function(fourfold_sites, types = .pair_types) {
 
 .pair_dens <- function(g, i, types) vapply(types, function(k) sum(g[[k]][i]) / sum(g$sites[i]), numeric(1))
 
-pair_type_trajectory <- function(gene_pi, meta, types = .pair_types, bulk_max = 1.2,
+pair_type_trajectory <- function(gene_pi, meta, types = .pair_types, bulk_max,
                                  bin_width = 0.2, min_genes = 60L, n_boot = 2000L, seed = 1L) {
   #' Each pair type's contribution to 4-fold pi per site, by expression category,
   #' relative to the drift-dominated bulk; genes resampled within the category

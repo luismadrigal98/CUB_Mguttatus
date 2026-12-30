@@ -1,7 +1,7 @@
 fit_codon_gam_suite <- function(data, 
                                 model_list = alist(
                                   Null        = ~ 1,
-                                  Additive    = ~ s(Max_Log10_Exp) + s(Exp_breadth) + s(CDS_length_nt),
+                                  Additive    = ~ s(Max_Log10_Exp) + s(Exp_breadth, k = 8) + s(CDS_length_nt),
                                   Interaction = ~ te(Max_Log10_Exp, Exp_breadth) + s(CDS_length_nt),
                                   Complex     = ~ te(Max_Log10_Exp, Exp_breadth, CDS_length_nt)
                                 ),
@@ -49,7 +49,7 @@ get_model_selection_stats <- function(model_list) {
   return(do.call(rbind, stats) |> dplyr::arrange(AIC))
 }
 
-run_slope_analysis <- function(model, data, breadths = c(1, 15, 29)) {
+run_slope_analysis <- function(model, data, breadths = c(1, 4, 8)) {
   require(marginaleffects)
   
   # 1. Calculate slopes at specific breadths
@@ -98,13 +98,13 @@ analyze_evolutionary_constraint <- function(model, data, predictor = "Exp_breadt
   
   # 2. Model the deviation (Gamma is great for strictly positive noise)
   # Using a simple smooth to see if 'noise' decreases as breadth increases
-  f_noise <- as.formula(paste("bias_deviation ~ s(", predictor, ", bs = 'cs')"))
+  f_noise <- as.formula(sprintf("bias_deviation ~ s(%s, bs = 'cs', k = %d)", predictor, smooth_k(data[[predictor]])))
   m_noise <- gam(f_noise, data = data, family = Gamma(link = "log"))
   
   # 3. Plotting
   p <- ggplot(data, aes_string(x = predictor, y = "bias_deviation")) +
     geom_point(alpha = 0.1, color = "gray60") +
-    geom_smooth(method = "gam", formula = y ~ s(x, bs = "cs"), 
+    geom_smooth(method = "gam", formula = as.formula(sprintf("y ~ s(x, bs = 'cs', k = %d)", smooth_k(data[[predictor]]))), 
                 color = "firebrick", fill = "firebrick") +
     theme_custom() +
     labs(title = "Evolutionary Constraint Analysis",
@@ -121,6 +121,7 @@ analyze_evolutionary_constraint <- function(model, data, predictor = "Exp_breadt
 run_posteriori_gam_analysis <- function(model, data, response_name = "Pi", 
                                         focal_pred = "Max_Log10_Exp", 
                                         interact_pred = "Exp_breadth",
+                                        interact_levels = NULL,
                                         third_pred = NULL,
                                         prefix = "Exp") {
   require(marginaleffects)
@@ -129,8 +130,9 @@ run_posteriori_gam_analysis <- function(model, data, response_name = "Pi",
   
   message(sprintf("--- Post-hoc Analysis: %s ---", response_name))
   
-  # 1. Define slices for interaction variables
-  interact_levels <- quantile(data[[interact_pred]], probs = c(0.1, 0.5, 0.9), na.rm = TRUE)
+  # 1. Define slices for interaction variables. A count with few values (breadth,
+  # 0 to 8) needs explicit levels: its 50% and 90% quantiles can coincide.
+  if (is.null(interact_levels)) interact_levels <- quantile(data[[interact_pred]], probs = c(0.1, 0.5, 0.9), na.rm = TRUE)
   
   # 2. Build datagrid list dynamically
   grid_params <- list(model = model, grid_type = "mean_or_mode")
@@ -140,9 +142,10 @@ run_posteriori_gam_analysis <- function(model, data, response_name = "Pi",
   if (!is.null(third_pred)) {
     length_slices <- quantile(data[[third_pred]], probs = c(0.1, 0.5, 0.9), na.rm = TRUE)
     grid_params[[third_pred]] <- length_slices
-    conditions <- c(focal_pred, interact_pred, third_pred)
+    conditions <- c(list(focal_pred), stats::setNames(list(unname(interact_levels)), interact_pred), list(third_pred))
   } else {
-    conditions <- c(focal_pred, interact_pred)
+    # The levels go in `condition`: plot_predictions() picks its own otherwise.
+    conditions <- c(list(focal_pred), stats::setNames(list(unname(interact_levels)), interact_pred))
   }
   
   # 3. INTERACTION PLOT
@@ -198,7 +201,7 @@ run_posteriori_gam_analysis <- function(model, data, response_name = "Pi",
   data$resid_abs <- abs(residuals(model, type = "response"))
   p_constraint <- ggplot(data, aes(x = .data[[interact_pred]], y = resid_abs)) +
     geom_point(alpha = 0.05, color = "gray60") +
-    geom_smooth(method = "gam", formula = y ~ s(x, bs = "cs"), color = "firebrick") +
+    geom_smooth(method = "gam", formula = as.formula(sprintf("y ~ s(x, bs = 'cs', k = %d)", smooth_k(data[[interact_pred]]))), color = "firebrick") +
     theme_custom() +
     labs(title = "Evolutionary Constraint", 
          y = "|Residuals| (Variation)", x = interact_pred)
