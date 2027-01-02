@@ -557,6 +557,7 @@ after_stage	object
 05	Exp_Group
 05	expression
 05	Expression_Group
+05	F
 05	factor
 05	Family
 05	file.exists
@@ -735,6 +736,7 @@ after_stage	object
 06	Exp_Group
 06	expression
 06	Expression_Group
+06	F
 06	factor
 06	Family
 06	file.exists
@@ -960,6 +962,7 @@ after_stage	object
 07	Exp_Group
 07	expression
 07	Expression_Group
+07	F
 07	factor
 07	Family
 07	file.exists
@@ -1072,6 +1075,7 @@ after_stage	object
 07	S_EXCLUDED_FAMILIES
 07	S_local
 07	S_Wright_signed
+07	same
 07	sapply
 07	save_figure_panel
 07	scale_color_manual
@@ -1189,6 +1193,7 @@ after_stage	object
 08	Exp_Group
 08	expression
 08	Expression_Group
+08	F
 08	factor
 08	Family
 08	file.exists
@@ -1297,6 +1302,7 @@ after_stage	object
 08	S_EXCLUDED_FAMILIES
 08	S_local
 08	S_Wright_signed
+08	same
 08	sapply
 08	save_figure_panel
 08	scale_color_manual
@@ -1330,6 +1336,7 @@ after_stage	object
 08	Sys.time
 08	system
 08	T
+08	table
 08	te
 08	theme
 08	theme_custom
@@ -1411,7 +1418,7 @@ after_stage	object
 09	Exp_Group
 09	expression
 09	Expression_Group
-09	facet_grid
+09	F
 09	factor
 09	Family
 09	file.exists
@@ -1519,6 +1526,7 @@ after_stage	object
 09	S_EXCLUDED_FAMILIES
 09	S_local
 09	S_Wright_signed
+09	same
 09	save_figure_panel
 09	scale_color_manual
 09	scale_fill_manual
@@ -1552,6 +1560,7 @@ after_stage	object
 09	Sys.time
 09	system
 09	T
+09	table
 09	te
 09	theme
 09	theme_custom
@@ -1633,7 +1642,7 @@ after_stage	object
 10	Exp_Group
 10	expression
 10	Expression_Group
-10	facet_grid
+10	F
 10	factor
 10	Family
 10	file.exists
@@ -1741,6 +1750,7 @@ after_stage	object
 10	S_EXCLUDED_FAMILIES
 10	S_local
 10	S_Wright_signed
+10	same
 10	save_figure_panel
 10	scale_color_manual
 10	scale_fill_manual
@@ -1774,6 +1784,7 @@ after_stage	object
 10	Sys.time
 10	system
 10	T
+10	table
 10	te
 10	theme
 10	theme_custom
@@ -1856,7 +1867,7 @@ after_stage	object
 11	Exp_Group
 11	expression
 11	Expression_Group
-11	facet_grid
+11	F
 11	factor
 11	Family
 11	file.exists
@@ -1875,7 +1886,6 @@ after_stage	object
 11	geom_errorbar
 11	geom_hline
 11	geom_point
-11	geom_vline
 11	ggplot
 11	ggsave
 11	grepl
@@ -1968,6 +1978,7 @@ after_stage	object
 11	S_EXCLUDED_FAMILIES
 11	S_local
 11	S_Wright_signed
+11	same
 11	save_figure_panel
 11	scale_color_manual
 11	scale_colour_manual
@@ -1998,6 +2009,7 @@ after_stage	object
 11	system
 11	T
 11	t.test
+11	table
 11	te
 11	theme
 11	theme_custom
@@ -2080,7 +2092,7 @@ after_stage	object
 12	Exp_Group
 12	expression
 12	Expression_Group
-12	facet_grid
+12	F
 12	factor
 12	Family
 12	file.exists
@@ -2099,7 +2111,6 @@ after_stage	object
 12	geom_errorbar
 12	geom_hline
 12	geom_point
-12	geom_vline
 12	ggplot
 12	ggsave
 12	grepl
@@ -2198,6 +2209,7 @@ after_stage	object
 12	S_EXCLUDED_FAMILIES
 12	S_local
 12	S_Wright_signed
+12	same
 12	save_figure_panel
 12	scale_color_manual
 12	scale_colour_manual
@@ -2228,6 +2240,7 @@ after_stage	object
 12	system
 12	T
 12	t.test
+12	table
 12	te
 12	theme
 12	theme_custom
@@ -2324,7 +2337,7 @@ after_stage	object
 13	Exp_Group
 13	expression
 13	Expression_Group
-13	facet_grid
+13	F
 13	factor
 13	Family
 13	file.exists
@@ -2345,7 +2358,6 @@ after_stage	object
 13	geom_errorbar
 13	geom_hline
 13	geom_point
-13	geom_vline
 13	get
 13	ggplot
 13	ggsave
@@ -2449,6 +2461,7 @@ after_stage	object
 13	S
 13	S_hi
 13	S_lo
+13	same
 13	save_figure_panel
 13	Sbin
 13	scale_color_manual
@@ -2484,6 +2497,7 @@ after_stage	object
 13	t
 13	T
 13	t.test
+13	table
 13	te
 13	theme
 13	theme_custom
@@ -2583,7 +2597,7 @@ after_stage	object
 14	Exp_Group
 14	expression
 14	Expression_Group
-14	facet_grid
+14	F
 14	factor
 14	Family
 14	file.exists
@@ -2605,7 +2619,6 @@ after_stage	object
 14	geom_errorbar
 14	geom_hline
 14	geom_point
-14	geom_vline
 14	get
 14	ggplot
 14	ggsave
@@ -2703,6 +2716,7 @@ after_stage	object
 14	S
 14	S_hi
 14	S_lo
+14	same
 14	save_figure_panel
 14	scale_color_manual
 14	scale_colour_manual
@@ -2740,6 +2754,7 @@ after_stage	object
 14	T
 14	t_exact
 14	t.test
+14	table
 14	te
 14	theme
 14	theme_custom
@@ -2768,6 +2783,7 @@ after_stage	object
 15	!=
 15	.
 15	.N
+15	.SD
 15	(
 15	[
 15	[[
@@ -2841,7 +2857,7 @@ after_stage	object
 15	Exp_Group
 15	expression
 15	Expression_Group
-15	facet_grid
+15	F
 15	factor
 15	Family
 15	file.exists
@@ -2862,7 +2878,6 @@ after_stage	object
 15	geom_errorbar
 15	geom_hline
 15	geom_point
-15	geom_vline
 15	get
 15	ggplot
 15	ggsave
@@ -2951,6 +2966,7 @@ after_stage	object
 15	S
 15	S_hi
 15	S_lo
+15	same
 15	sc
 15	scale_color_manual
 15	scale_colour_manual
@@ -2981,6 +2997,7 @@ after_stage	object
 15	t
 15	T
 15	t.test
+15	table
 15	te
 15	theme
 15	theme_custom
@@ -3005,6 +3022,7 @@ after_stage	object
 16	!=
 16	.
 16	.N
+16	.SD
 16	(
 16	[
 16	[[
@@ -3068,7 +3086,7 @@ after_stage	object
 16	exists
 16	Exp_cat
 16	expression
-16	facet_grid
+16	F
 16	factor
 16	Family
 16	file.exists
@@ -3086,7 +3104,6 @@ after_stage	object
 16	geom_errorbar
 16	geom_hline
 16	geom_point
-16	geom_vline
 16	get
 16	ggplot
 16	ggsave
@@ -3107,6 +3124,7 @@ after_stage	object
 16	kind
 16	labs
 16	lapply
+16	length
 16	list
 16	lo
 16	locusName
@@ -3157,6 +3175,7 @@ after_stage	object
 16	S
 16	S_hi
 16	S_lo
+16	same
 16	sc
 16	scale_color_manual
 16	scale_colour_manual
@@ -3184,6 +3203,7 @@ after_stage	object
 16	t
 16	T
 16	t.test
+16	table
 16	theme
 16	theme_custom
 16	Type
@@ -3206,6 +3226,7 @@ after_stage	object
 17	!=
 17	.
 17	.N
+17	.SD
 17	(
 17	[
 17	[[
@@ -3266,7 +3287,7 @@ after_stage	object
 17	exists
 17	Exp_cat
 17	expression
-17	facet_grid
+17	F
 17	factor
 17	Family
 17	file.exists
@@ -3283,7 +3304,6 @@ after_stage	object
 17	geom_hline
 17	geom_line
 17	geom_point
-17	geom_vline
 17	get
 17	ggplot
 17	ggsave
@@ -3304,6 +3324,7 @@ after_stage	object
 17	kind
 17	labs
 17	lapply
+17	length
 17	list
 17	lo
 17	locusName
@@ -3352,6 +3373,7 @@ after_stage	object
 17	S
 17	S_hi
 17	S_lo
+17	same
 17	sc
 17	scale_colour_manual
 17	seq_len
@@ -3371,6 +3393,7 @@ after_stage	object
 17	Sys.time
 17	t
 17	T
+17	table
 17	theme
 17	theme_custom
 17	Type
@@ -3393,6 +3416,7 @@ after_stage	object
 18	!=
 18	.
 18	.N
+18	.SD
 18	(
 18	[
 18	[[
@@ -3430,6 +3454,7 @@ after_stage	object
 18	C
 18	Call
 18	cat
+18	check
 18	Codon
 18	colnames
 18	control_meta
@@ -3456,7 +3481,7 @@ after_stage	object
 18	exon4
 18	expression
 18	expression_groups
-18	facet_grid
+18	F
 18	factor
 18	Family
 18	file.exists
@@ -3475,7 +3500,6 @@ after_stage	object
 18	geom_line
 18	geom_point
 18	geom_pointrange
-18	geom_vline
 18	get
 18	ggplot
 18	ggplot2
@@ -3501,6 +3525,8 @@ after_stage	object
 18	Kind
 18	labs
 18	lapply
+18	length
+18	levels
 18	list
 18	lo
 18	logical
@@ -3519,6 +3545,7 @@ after_stage	object
 18	nm
 18	nrow
 18	nucleotide_palette
+18	order
 18	p
 18	pair
 18	part
@@ -3545,6 +3572,7 @@ after_stage	object
 18	S
 18	S_hi
 18	S_lo
+18	same
 18	sc_cols
 18	scale_colour_manual
 18	sens
@@ -3564,11 +3592,13 @@ after_stage	object
 18	Sys.getenv
 18	Sys.time
 18	t0
+18	table
 18	theme
 18	theme_custom
 18	unique
 18	uniqueN
 18	universe
+18	unlist
 18	v
 18	vapply
 18	w
@@ -3586,9 +3616,11 @@ after_stage	object
 19	.
 19	.check_data_version
 19	.N
+19	.SD
 19	[
 19	[[
 19	{
+19	*
 19	/
 19	&
 19	%chin%
@@ -3616,6 +3648,7 @@ after_stage	object
 19	C
 19	Call
 19	cat
+19	check
 19	ck17
 19	Codon
 19	colnames
@@ -3634,7 +3667,7 @@ after_stage	object
 19	estimate
 19	exists
 19	expression_groups
-19	facet_grid
+19	F
 19	facet_wrap
 19	factor
 19	Family
@@ -3653,7 +3686,6 @@ after_stage	object
 19	geom_line
 19	geom_point
 19	geom_pointrange
-19	geom_vline
 19	get
 19	ggplot
 19	ggplot2
@@ -3671,6 +3703,8 @@ after_stage	object
 19	is.na
 19	labs
 19	lapply
+19	length
+19	levels
 19	list
 19	list2env
 19	lo
@@ -3681,12 +3715,14 @@ after_stage	object
 19	Mean_Log10_Exp
 19	merge
 19	message
+19	min
 19	n
 19	n_ex
 19	names
 19	nrow
 19	nucleotide_palette
 19	objects
+19	order
 19	p
 19	pair
 19	part
@@ -3694,6 +3730,7 @@ after_stage	object
 19	paste0
 19	Preferred_Codon
 19	print
+19	quantile
 19	r
 19	rank
 19	rbind
@@ -3708,19 +3745,25 @@ after_stage	object
 19	S
 19	S_hi
 19	S_lo
+19	same
 19	scale_colour_manual
 19	seq_len
 19	setdiff
 19	sites
 19	sprintf
 19	st
+19	stats
+19	sub
 19	substr
 19	sum
 19	Sys.getenv
+19	table
 19	theme
 19	theme_custom
 19	unique
+19	unlist
 19	v
+19	w
 19	what
 19	which
 19	with

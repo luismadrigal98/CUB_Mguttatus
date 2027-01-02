@@ -393,7 +393,8 @@ rare_third_position_variants <- function(path, genes, max_freq = 0.10, min_calle
               "G over A after G, two-fold minus four-fold" = con("Arg_2", "G", "A") - con(c("Gly", "Arg_4"), "G", "A"),
               "C over T after T, two-fold minus four-fold" = con("Phe", "C", "T") - con(c("Leu_4", "Val"), "C", "T"),
               "C over T after G, two-fold minus four-fold" = con(c("Cys", "Ser_2"), "C", "T") - con(c("Gly", "Arg_4"), "C", "T"))
-  rbind("C over G, four-fold families" = con(f4, "C", "G"), "C over T, two-fold families" = con(end("C"), "C", "T"),
+  rbind("C over G, four-fold families" = con(f4, "C", "G"),
+        "C and G over A and T, four-fold families" = (con(f4, "C", "A") + con(f4, "G", "T")) / 2, "C over T, two-fold families" = con(end("C"), "C", "T"),
         "G over A, two-fold families" = con(end("G"), "G", "A"), nb, "Same neighbors, mean of the four" = colMeans(nb))
 }
 
@@ -429,4 +430,62 @@ usage_shift_vs_mutation <- function(C, X, a, b, B = 500L, seed = 20400L, fam = c
   for (n in names(est)) { q <- apply(bs[[n]], 2, stats::quantile, c(0.025, 0.975), na.rm = TRUE)
     out[, (paste0(n, c("", "_lo", "_hi"))) := list(est[[n]][1, ], q[1, ], q[2, ])] }
   out[]
+}
+
+# ---- explicit mutation-selection model ---------------------------------------------------
+
+.fixation_ratio <- function(S) {
+  #' Fixation probability of a mutation with scaled coefficient S over that of a neutral one:
+  #' h(S) = S / (1 - exp(-S)), h(0) = 1 (Yang & Nielsen 2008, eq. 1).
+  ifelse(abs(S) < 1e-8, 1 + S / 2, S / (-expm1(-S)))
+}
+
+.codon_fitness <- function(q, share, tol = 1e-8, max_iter = 100L) {
+  #' Scaled fitness F of the codons of one family, mean 0, such that the chain with rates
+  #' q[i, j] h(F[j] - F[i]) has the observed shares as its equilibrium. For reversible
+  #' mutation this is log(share) - log(mutation equilibrium) (their eq. 4); measured rates
+  #' are not exactly reversible, so it is solved.
+  Fj <- numeric(length(share)); target <- log(share / sum(share))
+  for (k in seq_len(max_iter)) {
+    step <- target - log(.stationary(q * .fixation_ratio(outer(Fj, Fj, function(i, j) j - i))))
+    Fj <- Fj + step
+    if (max(abs(step - mean(step))) < tol) break
+  }
+  Fj - mean(Fj)
+}
+
+mutation_selection_by_group <- function(C, X, group, B = 200L, seed = 20500L, fam = codon_families()) {
+  #' The mutation-selection model of codon usage (FMutSel, Yang & Nielsen 2008) fitted to
+  #' one species, by group of genes. They estimate mutation and fitness together from
+  #' substitutions between species, with one set of mutation rates for all sites. Here each
+  #' codon change has its own rate, read from the rare variants at those codons (X, see
+  #' rare_third_position_variants()), and fitness is what the codon shares (C) need on top.
+  #' F is in units of 4Nes for a diploid (their 2N counts chromosomes).
+  #' Returns codons (group, Family, Codon, F, lo, hi) and measures (group, measure, and for
+  #' "usage", "mutation" and "fitness" the value with 95% intervals over genes).
+  fam <- data.table::as.data.table(fam); ch <- .codon_changes(fam); M <- .usage_measures(fam)
+  cod <- substr(colnames(C), 1, 3)
+  K <- vapply(fam$Codon, function(k) rowSums(C[, cod == k, drop = FALSE]), numeric(nrow(C))); X <- X[, ch$change, drop = FALSE]
+  cells <- lapply(split(seq_len(nrow(fam)), fam$Family), function(i) { j <- which(ch$from %chin% fam$Codon[i])
+    list(i = i, j = j, at = cbind(match(ch$from[j], fam$Codon[i]), match(ch$to[j], fam$Codon[i]))) })
+  solve_all <- function(k, x) {
+    v <- matrix(0, 3, nrow(fam))
+    for (z in cells) {
+      n <- k[z$i] + 0.5; q <- matrix(0, length(z$i), length(z$i)); q[z$at] <- (x[z$j] + 0.5) / n[z$at[, 1]]
+      v[1, z$i] <- log(n / sum(n)); v[2, z$i] <- log(.stationary(q)); v[3, z$i] <- .codon_fitness(q, n)
+    }
+    v
+  }
+  set.seed(seed); group <- as.factor(group)
+  res <- lapply(levels(group), function(g) {
+    i <- which(group == g); W <- cbind(1, stats::rmultinom(B, length(i), rep(1, length(i))))
+    k <- crossprod(W, K[i, , drop = FALSE]); x <- crossprod(W, X[i, , drop = FALSE])
+    A <- vapply(seq_len(ncol(W)), function(b) solve_all(k[b, ], x[b, ]), matrix(0, 3, nrow(fam)))
+    ci <- function(Z) { q <- apply(Z[, -1, drop = FALSE], 1, stats::quantile, c(0.025, 0.975)); list(Z[, 1], q[1, ], q[2, ]) }
+    f <- ci(A[3, , ]); cd <- data.table::data.table(group = g, genes = length(i), fam[, .(Family, Codon)], F = f[[1]], lo = f[[2]], hi = f[[3]])
+    ms <- data.table::data.table(group = g, genes = length(i), measure = rownames(M))
+    for (n in 1:3) { m <- ci(M %*% A[n, , ]); nm <- c("usage", "mutation", "fitness")[n]; ms[, (paste0(nm, c("", "_lo", "_hi"))) := m] }
+    list(cd, ms)
+  })
+  list(codons = data.table::rbindlist(lapply(res, `[[`, 1)), measures = data.table::rbindlist(lapply(res, `[[`, 2)))
 }

@@ -115,6 +115,25 @@ check(all(naive > 0.1), sprintf("faster transitions alone give two-fold minus fo
 check(all(r1$observed[nb] > 0.1) && max(abs(r1$excess)) < 0.06, sprintf("mutation alone: predicted, largest excess %.3f", max(abs(r1$excess))))
 check(mean(r1$excess_lo <= 0 & r1$excess_hi >= 0) >= 0.7, "mutation alone: intervals of the excess cover 0")
 check(max(abs(r2$excess[nb] - 0.5)) < 0.06, sprintf("selection of 0.5 on two-fold codons added: excess %.2f to %.2f", min(r2$excess[nb]), max(r2$excess[nb])))
+## (5c) the explicit model: codon counts at the equilibrium of mutation x fixation, known fitness, rates not reversible
+set.seed(11); Ftrue <- setNames(rnorm(nrow(fam), 0, 0.6), fam$Codon); Ftrue <- Ftrue - ave(Ftrue, fam$Family)
+K <- matrix(0, 800, nrow(fam), dimnames = list(NULL, fam$Codon))
+for (f in unique(fam$Family)) { cs <- fam$Codon[fam$Family == f]; b <- substr(cs, 3, 3)
+  v <- .stationary(q_bulk[b, b] * .fixation_ratio(outer(Ftrue[cs], Ftrue[cs], function(i, j) j - i))); K[, cs] <- rpois(800 * length(cs), rep(150 * length(cs) * v, each = 800)) }
+C <- matrix(0, 800, 256, dimnames = list(NULL, paste0(rep(.codons64, each = 4), ".", b4))); C[, paste0(fam$Codon, ".A")] <- K
+X <- matrix(rpois(800 * nrow(ch), K[, ch$from] * rep(q_bulk[cbind(substr(ch$from, 3, 3), substr(ch$to, 3, 3))], each = 800)), 800, dimnames = list(NULL, ch$change))
+ms <- mutation_selection_by_group(C, X, rep("all", 800), B = 40); e <- ms$codons$F - Ftrue[ms$codons$Codon]
+check(max(abs(e)) < 0.15 && abs(mean(e * sign(Ftrue[ms$codons$Codon]))) < 0.02, sprintf("explicit model: fitness of %d codons recovered, largest error %.3f", nrow(ms$codons), max(abs(e))))
+check(mean(ms$codons$lo <= Ftrue[ms$codons$Codon] & ms$codons$hi >= Ftrue[ms$codons$Codon]) > 0.85, "explicit model: intervals cover the known fitness")
+## (5d) a force on bases (0.5 on every G- and C-ending codon) is fitness, but not codon-specific fitness
+Fb <- setNames(ifelse(substr(fam$Codon, 3, 3) %in% c("G", "C"), 0.5, 0), fam$Codon)
+for (f in unique(fam$Family)) { cs <- fam$Codon[fam$Family == f]; b <- substr(cs, 3, 3)
+  v <- .stationary(q_bulk[b, b] * .fixation_ratio(outer(Fb[cs], Fb[cs], function(i, j) j - i))); K[, cs] <- rpois(800 * length(cs), rep(150 * length(cs) * v, each = 800)) }
+C[, paste0(fam$Codon, ".A")] <- K
+X <- K[, ch$from] * rep(q_bulk[cbind(substr(ch$from, 3, 3), substr(ch$to, 3, 3))], each = 800); colnames(X) <- ch$change   # expected counts: no sampling noise
+m <- mutation_selection_by_group(C, X, rep("all", 800), B = 5)$measures; nb <- grepl("two-fold minus four-fold|Same neighbors", m$measure)
+check(max(abs(m$fitness[nb])) < 0.02, sprintf("a force of 0.5 on bases: same-neighbors contrast of fitness at most %.3f", max(abs(m$fitness[nb]))))
+check(all(abs(m$fitness[grepl("two-fold families|C and G over", m$measure)] - 0.5) < 0.04), "a force on bases: 0.5 recovered in two-fold and four-fold families")
 ## the reader: missing lines, three codons, two differences, nonsynonymous, too few lines, majority as origin
 f <- tempfile(); writeLines(c("Gene\tCodon_Pos\tAA\tRef_Codon\tIs_Preferred\tGenomic_Positions\tCodon_Variants\tFrequencies",
   "g1\t1\tA\tGCC\tF\t1,2,3\tGCC:153;NNN:30;GCA:4\tx", "g1\t2\tA\tGCC\tF\t1,2,3\tGCC:4;GCA:153\tx", "g1\t3\tT\tACA\tF\t1,2,3\tACA:158;NNN:29\tx",

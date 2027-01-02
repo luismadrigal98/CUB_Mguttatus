@@ -270,7 +270,7 @@ misread at 4-fold sites and none more in introns.
 force for C over G whatever the change, which gene conversion cannot produce
 (`sfs_C_over_G_by_expression.csv`). It is the polymorphism counterpart of stage 20.
 
-## Codon preference against introns (stage 20, 2027-01-02)
+## Codon preference against introns, and the mutation-selection model (stage 20, 2027-01-02)
 
 Stage 05 takes the preferred codon from the most highly expressed genes. de Oliveira et al.
 (2021, MBE 38:3247) show that this can name the wrong codon. Stage 20 asks the question without
@@ -284,17 +284,35 @@ conversion and regional composition act on introns too, so they are part of the 
 | `codon_preference_vs_introns.csv`, `preferred_codons_vs_introns_no_CpG.csv` | preference of every codon, all contexts and without CpG |
 | `codon_preference_vs_introns_by_expression.csv` | preference by expression for codons, 3' UTRs and 5' UTRs |
 | `codon_preference_shift_top_vs_bulk.csv` | top 2% against the 33-90% bulk, also matched on exon number and CDS length |
-| `same_neighbors_two_vs_four_fold.csv` | the same base change beside the same bases in two-fold and four-fold families |
-| `figure_panels/FigP_A-C` | preference by expression; same neighbors; preference of every codon |
+| `same_neighbors_two_vs_four_fold.csv` | the same base change beside the same bases in two-fold and four-fold families, observed usage only |
+| `codon_usage_shift_vs_mutation_rates.csv` | change of usage with expression, the change that measured mutation rates predict, and the rest |
+| `mutation_selection_by_expression.csv`, `codon_fitness_by_expression.csv` | explicit mutation-selection model: usage, mutation alone and fitness, by expression |
+| `mutation_selection_checks.csv` | the model without ribosomal proteins, and against bulk genes with the CDS lengths of the top 2% |
+| `figure_panels/FigP_A-C` | preference by expression; usage split into mutation and fitness; preference of every codon |
+
+**The explicit model.** Yang & Nielsen (2008, MBE 25:568) write the share of a codon as the
+equilibrium of mutation times exp(F), F being the scaled fitness of the codon. They fit both parts
+to substitutions between species, with one set of mutation rates for every site. Here mutation is
+measured: one rate per codon change, from synonymous variants at frequency <= 10% (or 3%) at the
+same codons of the same genes. F (4Nes) is what the codon shares need on top. CODEML's own test
+is not used: with mutation that depends on neighboring bases it can reject the neutral model without selection
+(their Discussion), and it needs alignments with other species.
 
 How to read it:
 
 - **Base class is the easy part.** Third positions are richer in G and C than introns, so C/G-ending
   calls are nearly automatic. The exact codon, C or G, is the informative comparison.
-- **The expression pattern has a control.** 3' UTRs show what separates exons from introns without
-  codons. 5' UTRs do shift toward C at the top, by about half as much as codons.
-- **The same-neighbors test needs no reference.** Whatever acts on bases given their neighbors moves
-  two-fold and four-fold families alike. A difference between them means something acts on codons.
+- **The expression pattern has a control, and it is not clean.** 3' UTRs barely shift. 5' UTRs do
+  shift toward C at the top, by about half as much as codons. Introns shift the other way in C over G.
+- **Usage in two-fold against four-fold families is not a test against mutation.** A change of
+  transition rates gives a difference too, because transversions dilute it in four-fold families.
+  The test is the same contrast for fitness, after the measured rates are taken out.
+- **Fitness is not only codon selection.** In a two-fold family F is the log ratio of rare variants away
+  from a codon to rare variants toward it. A force gives that, gene conversion included, and so does a
+  composition that is not at equilibrium. A constant force on bases cancels in the same-neighbors contrast.
+  A recent change of transition rates does not cancel after T, but it has the same sign in both kinds of
+  family, which is not what the pairs after G show.
+- **These are not independent of stage 19.** Both read spectra of overlapping variants.
 - Composition is a long-term average. It does not say that selection of this size acts today.
 
 Needs `control_meta` (checkpoint after stage 17, 18 or 19) and the calls of stage 05. About 2 minutes
@@ -346,7 +364,7 @@ Rscript tests/compare_results.R <results_A> <results_B> [report.tsv]   # two run
 | 17 hump by compartment | 14 | the former "hump" claim; superseded by stage 15 (b), see below |
 | 18 joint SFS model | new (2026-12) | the 4-fold vs intron force b, with mapping controls |
 | 19 SFS by kind of change | new (2026-12-24) | the same force split by CpG and transition/transversion (`sfs_kind_of_change_*.csv`, `FigK_*`); C over G by expression |
-| 20 preferred codons vs introns | new (2027-01-02) | preferred codons without expression, and preference over introns by expression (`FigP_*`) |
+| 20 preferred codons vs introns | new (2027-01-02) | preferred codons without expression; codon usage split into measured mutation and fitness, by expression (`FigP_*`); no outgroup |
 
 Not produced by the pipeline: Table 1 (intron and intergenic nucleotide
 frequencies, an AnaCoDa input), Table S4 (sequencing replicates) and Table S8
