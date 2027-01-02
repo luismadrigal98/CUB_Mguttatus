@@ -110,6 +110,29 @@ sfs_kind_design <- function(cls) {
   list(A = A, rev = match(paste0(d, ">", a, "|", tag), cls))
 }
 
+sfs_misorientation_groups <- function(cls) {
+  #' One label per class for eps_group: the kind of change (as in .kind_levels, all C<->G
+  #' changes together, A<->T apart), the same for a class and its reverse.
+  a <- substr(cls, 1, 1); d <- substr(cls, 3, 3); tag <- sub("^[^|]*[|]", "", cls); s <- function(x) x %in% c("C", "G")
+  ts <- paste0(pmin(a, d), pmax(a, d)) %in% c("AG", "CT")
+  ifelse(tag == "ref", "AT", ifelse(s(a) & s(d), "CG", paste0(ifelse(ts, "ts_", "tv_"), tag)))
+}
+
+sfs_allele_design <- function(cls) {
+  #' Another reading of the same classes: what favors an allele instead of a change.
+  #'   C_over_G   C over G, whatever the change (gene conversion treats them alike);
+  #'   ts, tv     G or C over A or T, transitions and transversions;
+  #'   CpG_ts, CpG_tv, CpG_CG   the allele that makes a CpG, by kind of change.
+  #' gamma(W>C) = ts or tv + C_over_G + CpG term; gamma(W>G) = ts or tv + CpG term.
+  d0 <- sfs_kind_design(cls)
+  a <- substr(cls, 1, 1); d <- substr(cls, 3, 3); tag <- sub("^[^|]*[|]", "", cls); s <- function(x) x %in% c("C", "G")
+  ws <- s(d) - s(a); ts <- paste0(pmin(a, d), pmax(a, d)) %in% c("AG", "CT"); cg <- s(a) & s(d); toC <- (d == "C") - (a == "C")
+  A <- cbind(C_over_G = toC, ts = ws * ts, tv = ws * (!ts & !cg), CpG_ts = ws * ts * (tag == "CpG"),
+             CpG_tv = ws * (!ts & !cg) * (tag == "CpG"), CpG_CG = ifelse(cg & tag == "C", toC, ifelse(cg & tag == "G", -toC, 0)))
+  rownames(A) <- cls
+  list(A = A, rev = d0$rev)
+}
+
 sfs_sites_context_file <- function(path, by = "cpg") {
   #' Segregating sites (Kind S) of a polarized output made with --context-fasta.
   h <- names(data.table::fread(path, nrows = 0L))
@@ -139,25 +162,33 @@ sfs_sites_fourfold_context <- function(pop_sites, div_sites, genome) {
 
 # ---- fit ------------------------------------------------------------------------
 
-sfs_fit_design <- function(N, ker, A, rev, eps = NULL, start = NULL, min_count = 1L) {
+sfs_fit_design <- function(N, ker, A, rev, eps = NULL, start = NULL, min_count = 1L, eps_group = NULL) {
   #' Maximum-likelihood fit with gamma_class = A %*% g for any set of classes.
   #' N: classes x (m-1) counts; rev: index of each class's reverse class. Same
   #' likelihood as sfs_fit() (which it reproduces for the additive design). start: a
   #' full parameter vector from an earlier fit with the same classes (warm start).
+  #' Misorientation: one free rate by default; eps fixes it (one number, or one per class
+  #' = the share of that class's sites read as the reverse class); eps_group (one label
+  #' per class, the same for a class and its reverse) fits one free rate per label.
   if (anyNA(rev)) stop("every class needs its reverse class")
   keep <- rowSums(N) > 0 | rowSums(N)[rev] > 0
   idx <- which(keep); rv <- match(rev[idx], idx)
+  fix_eps <- !is.null(eps)
+  if (fix_eps && length(eps) > 1L) { stopifnot(length(eps) == nrow(N)); eps <- eps[idx] }
+  eg <- if (is.null(eps_group)) rep(1L, length(idx)) else { stopifnot(length(eps_group) == nrow(N), !fix_eps)
+    lab <- unique(eps_group[idx]); match(eps_group[idx], lab) }
+  if (any(eg != eg[rv])) stop("eps_group must be the same for a class and its reverse")
+  ne <- if (fix_eps) 0L else max(eg)
   N <- N[idx, , drop = FALSE]; A <- A[idx, , drop = FALSE]
   used <- colSums(abs(A)) > 0
   all_par <- colnames(A); A <- A[, used, drop = FALSE]
   m <- ker$m; K <- nrow(N); ng <- ncol(A); flip <- (m - 1L):1
   W <- matrix(as.numeric(rep(seq_len(m - 1L) >= min_count & seq_len(m - 1L) <= m - min_count, each = K)), K)
-  fix_eps <- !is.null(eps)
-  n_par <- ng + K + m - 2L + !fix_eps
+  n_par <- ng + K + m - 2L + ne; i_ep <- n_par - ne + seq_len(ne)
   if (is.null(start) || length(start) != n_par) {
     r0 <- pmax(colSums(N), 0.5) * seq_len(m - 1L); r0 <- r0 / r0[1]
     start <- c(rep(0.05, ng), log(pmax(rowSums(N), 0.5) / sum(r0 / seq_len(m - 1L))), log(r0[-1]),
-               if (!fix_eps) stats::qlogis(0.005))
+               rep(stats::qlogis(0.005), ne))
   }
   x <- ker$x
   shape <- function(g, deriv) {                        # classes x (m-1): F_i(g) or dF_i/dg
@@ -171,11 +202,11 @@ sfs_fit_design <- function(N, ker, A, rev, eps = NULL, start = NULL, min_count =
   }
   core <- function(p) {
     th <- exp(p[ng + seq_len(K)]); r <- c(1, exp(p[ng + K + seq_len(m - 2L)]))
-    ep <- if (fix_eps) eps else stats::plogis(p[n_par])
+    ep <- if (fix_eps) rep_len(eps, K) else stats::plogis(p[i_ep])[eg]
     g <- as.vector(A %*% p[seq_len(ng)])
     Tm <- th * shape(g, FALSE) * rep(r, each = K)
     list(th = th, r = r, ep = ep, g = g, Tm = Tm,
-         E = pmax((1 - ep) * Tm + ep * Tm[rv, flip, drop = FALSE], 1e-300))
+         E = pmax((1 - ep) * Tm + ep[rv] * Tm[rv, flip, drop = FALSE], 1e-300))
   }
   cache <- new.env()
   fn <- function(p) {
@@ -190,14 +221,16 @@ sfs_fit_design <- function(N, ker, A, rev, eps = NULL, start = NULL, min_count =
     GT <- G * z$Tm
     d_g <- as.vector(crossprod(A, rowSums(G * z$th * shape(z$g, TRUE) * rep(z$r, each = K))))
     -c(d_g, rowSums(GT), colSums(GT)[-1],
-       if (!fix_eps) sum(D * (z$Tm[rv, flip, drop = FALSE] - z$Tm)) * z$ep * (1 - z$ep))
+       if (!fix_eps) as.vector(rowsum(rowSums(D[rv, flip, drop = FALSE] * z$Tm - D * z$Tm) * z$ep * (1 - z$ep), eg)))
   }
-  lo <- c(rep(-8, ng), rep(-40, K + m - 2L), if (!fix_eps) -12); hi <- c(rep(8, ng), rep(40, K + m - 2L), if (!fix_eps) -1)
+  lo <- c(rep(-8, ng), rep(-40, K + m - 2L), rep(-12, ne)); hi <- c(rep(8, ng), rep(40, K + m - 2L), rep(-1, ne))
   opt <- stats::optim(pmin(pmax(start, lo), hi), fn, gr, method = "L-BFGS-B", lower = lo, upper = hi,
                       control = list(maxit = 5000, factr = 1e4))
   g <- stats::setNames(rep(NA_real_, length(all_par)), all_par)
   g[colnames(A)] <- opt$par[seq_len(ng)]
-  list(par = g, eps = if (fix_eps) eps else stats::plogis(opt$par[n_par]), ll = -opt$value, p = opt$par,
+  fitted_eps <- if (fix_eps) eps else stats::plogis(opt$par[i_ep])
+  if (ne > 1L) names(fitted_eps) <- lab
+  list(par = g, eps = fitted_eps, ll = -opt$value, p = opt$par,
        convergence = opt$convergence, message = opt$message)
 }
 
@@ -238,11 +271,14 @@ sfs_kind_contrasts <- function(tab) {
 }
 
 sfs_kind_table <- function(gs_list, groups, ker, draw = NULL, starts = NULL, eps = NULL, min_count = 1L,
-                           min_snps = 3000, min_kind_snps = 300, contrasts = TRUE) {
+                           min_snps = 3000, min_kind_snps = 300, contrasts = TRUE, design = sfs_kind_design,
+                           eps_per_kind = FALSE) {
   #' Fit every site class (gs_list: named list of sfs_kind_spectra()) in every group of
   #' every grouping. Long table, one row per kind; a kind with fewer than min_kind_snps
   #' SNPs is NA. draw: gene multiplicities (a bootstrap replicate), named by gene. attr
   #' "starts": the fitted parameter vectors, to warm-start replicates (argument starts).
+  #' eps may be a function of the class labels (one fixed rate per class); eps_per_kind
+  #' fits one free misorientation rate per kind of change (column eps is then NA).
   G <- data.table::rbindlist(lapply(names(groups), function(gn)
     data.table::data.table(grouping = gn, group = as.character(groups[[gn]]$group), Gene = groups[[gn]]$Gene)))
   ids <- unique(G[, .(grouping, group)])[order(match(grouping, names(groups)), group)]
@@ -254,19 +290,21 @@ sfs_kind_table <- function(gs_list, groups, ker, draw = NULL, starts = NULL, eps
   out <- list(); st <- list()
   for (sc in names(gs_list)) {
     Ns <- sfs_kind_counts(gs_list[[sc]], W)
-    des <- sfs_kind_design(names(gs_list[[sc]]$M))
+    cls <- names(gs_list[[sc]]$M)
+    des <- design(cls); ep <- if (is.function(eps)) eps(cls) else eps
+    eg <- if (eps_per_kind) sfs_misorientation_groups(cls) else NULL
     for (j in seq_len(nrow(ids))) {
       N <- Ns[[j]]
       if (sum(N) == 0 || sum(N) < min_snps) next
       key <- paste(ids$id[j], sc, sep = "\r")
       if (!is.null(draw) && length(starts) && is.null(starts[[key]])) next   # not in the point table either
-      f <- tryCatch(sfs_fit_design(N, ker, des$A, des$rev, eps = eps, start = starts[[key]], min_count = min_count),
+      f <- tryCatch(sfs_fit_design(N, ker, des$A, des$rev, eps = ep, start = starts[[key]], min_count = min_count, eps_group = eg),
                     error = function(e) NULL)
       if (is.null(f)) next
       st[[key]] <- f$p
       ks <- as.vector(crossprod(abs(des$A), rowSums(N)))
       out[[length(out) + 1L]] <- data.table::data.table(
-        grouping = ids$grouping[j], group = ids$group[j], site_class = sc, snps = round(sum(N)), eps = f$eps,
+        grouping = ids$grouping[j], group = ids$group[j], site_class = sc, snps = round(sum(N)), eps = if (length(f$eps) == 1L) f$eps else NA_real_,
         kind = colnames(des$A), gamma = ifelse(ks < min_kind_snps, NA_real_, unname(f$par)), kind_snps = round(ks))
     }
   }

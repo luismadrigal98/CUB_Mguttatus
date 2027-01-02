@@ -89,7 +89,52 @@ if (exists("fourfold_sites") && file.exists(ctx_files[["Introns"]])) {
   sens <- rbind(
     data.table::data.table(check = "no singletons", sfs_kind_table(gs, groups["pooled"], kc_ker, min_count = 2L)),
     data.table::data.table(check = "misorientation fixed at 0.01", sfs_kind_table(gs, groups["pooled"], kc_ker, eps = 0.01)))
+  # Ancestors misread more often for some kinds of change than for others (2027-01-02).
+  # One free rate per kind, with its own bootstrap; then, because a rate that differs by
+  # direction cannot be told from a force, a grid: extra G/C>A/T transitions read as
+  # A/T>G/C, in both site classes or at 4-fold sites only. The grid says how large that
+  # share must be to remove the difference between 4-fold sites and introns.
+  kc_two <- gs[c("4-fold sites", "Introns")]
+  pt_ek <- sfs_kind_table(kc_two, groups["pooled"], kc_ker, eps_per_kind = TRUE)
+  bt_ek <- sfs_kind_bootstrap(kc_two, groups["pooled"], kc_ker, universe, attr(pt_ek, "starts"), B = min(kc_B, 200L),
+                              cores = pipeline_n_cores, seed = 19000L, eps_per_kind = TRUE)
+  summ_ek <- sfs_kind_summarize(pt_ek, bt_ek)
+  data.table::fwrite(summ_ek, "./results/sfs_kind_of_change_misorientation_per_kind.csv")
+  kc_eps <- function(extra) function(cls) {
+    a <- substr(cls, 1, 1); d <- substr(cls, 3, 3)
+    0.005 + extra * (paste0(a, d) %in% c("CT", "GA"))
+  }
+  grid <- data.table::rbindlist(lapply(c(0, 0.01, 0.02, 0.03, 0.05, 0.08), function(x) {
+    f <- function(s, e) sfs_kind_table(kc_two[s], groups["pooled"], kc_ker, eps = kc_eps(e))[group == "all genes", .(kind, gamma)]
+    z <- Reduce(function(u, v) merge(u, v, by = "kind"), list(f("4-fold sites", x), f("Introns", x), f("Introns", 0)))
+    data.table::setnames(z, c("kind", "fourfold", "intron_same", "intron_0"))
+    z[, .(extra_misread = x, kind, both_classes = fourfold - intron_same, fourfold_only = fourfold - intron_0)]
+  }))
+  data.table::fwrite(grid, "./results/sfs_kind_of_change_misorientation_grid.csv")
+  print(data.table::dcast(grid[kind %in% c("ts_CpG", "ts_other", "ts_minus_tv_other")], extra_misread ~ kind, value.var = c("both_classes", "fourfold_only")), digits = 2)
+  for (k in c("ts_CpG", "ts_other", "tv_CpG", "tv_other", "ts_minus_tv_other"))
+    with(summ_ek[group == "all genes" & site_class == "Introns" & kind == k],
+         cub_report(sprintf("SFS force difference (%s), 4-fold minus Introns, one misorientation rate per kind", k), diff, diff_lo, diff_hi))
   data.table::fwrite(sens, "./results/sfs_kind_of_change_sensitivity.csv")
+
+  # C over G by expression: the preference gene conversion cannot produce (2027-01-02) ------
+  # (stage 20 finds it in codon composition at high expression)
+  ex2 <- list(expression = rbind(groups$expression, gmeta[E > stats::quantile(E, 1/3) & E <= stats::quantile(E, 0.9), .(Gene, group = "33-90%")]))
+  pt_cg <- sfs_kind_table(kc_two, ex2, kc_ker, design = sfs_allele_design, contrasts = FALSE)
+  bt_cg <- sfs_kind_bootstrap(kc_two, ex2, kc_ker, universe, attr(pt_cg, "starts"), B = kc_B, cores = pipeline_n_cores,
+                              seed = 19000L, design = sfs_allele_design, contrasts = FALSE)
+  summ_cg <- sfs_kind_summarize(pt_cg, bt_cg)
+  data.table::fwrite(summ_cg, "./results/sfs_C_over_G_by_expression.csv")
+  w <- data.table::dcast(bt_cg[kind == "C_over_G"], rep_id ~ group + site_class, value.var = "gamma", sep = "|")
+  w0 <- data.table::dcast(pt_cg[kind == "C_over_G"], . ~ group + site_class, value.var = "gamma", sep = "|")
+  top_minus_bulk <- function(z, s) z[[paste0("top 10%|", s)]] - z[[paste0("33-90%|", s)]]
+  for (s in c("4-fold sites", "Introns")) { q <- stats::quantile(top_minus_bulk(w, s), c(0.025, 0.975), na.rm = TRUE)
+    cub_report(sprintf("SFS C over G, top 10%% minus 33-90%%, %s", s), top_minus_bulk(w0, s), q[[1]], q[[2]]) }
+  q <- stats::quantile(top_minus_bulk(w, "4-fold sites") - top_minus_bulk(w, "Introns"), c(0.025, 0.975), na.rm = TRUE)
+  cub_report("SFS C over G, top 10% minus 33-90%, 4-fold minus Introns", top_minus_bulk(w0, "4-fold sites") - top_minus_bulk(w0, "Introns"), q[[1]], q[[2]])
+  for (i in which(summ_cg$kind == "C_over_G")) with(summ_cg[i], cub_report(sprintf("SFS C over G, %s, %s", site_class, group), gamma, lo, hi))
+  print(summ_cg[kind == "C_over_G", .(group, site_class, v = sprintf("%.2f [%.2f, %.2f]", gamma, lo, hi))])
+  rm(kc_two, pt_ek, bt_ek, summ_ek, kc_eps, grid, ex2, pt_cg, bt_cg, summ_cg, w, w0, q, top_minus_bulk, k, s)
 
   # gene bootstrap -----------------------------------------------------------------------
   t0 <- Sys.time()
@@ -155,6 +200,6 @@ if (exists("fourfold_sites") && file.exists(ctx_files[["Introns"]])) {
   rm(kc_m, kc_ker, kc_B, gmeta, universe, groups, gs, gs_nb, pt, pt_nb, sens, bt, bt_nb, summ, summ_nb, lab, r, i, nm, d, ws,
      sc_cols, kc_panel, t0)
 }
-rm(list = intersect(c("fourfold_sites", "div_sites_tab", "control_meta"), ls()))
+rm(list = intersect(c("fourfold_sites", "div_sites_tab"), ls()))      # stage 20 uses control_meta
 rm(ctx_files)
 gc()

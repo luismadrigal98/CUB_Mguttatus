@@ -256,9 +256,53 @@ from the checkpoint after stage 17 when the one after 18 predates 2026-12-24. Co
 | `figure_panels/FigK_*` | the forces by kind, exon count, expression and neighboring base |
 
 What it cannot separate: selection on CpG (methylation included) from a recent rise in the
-rate of every kind of mutation at CpG in coding sequence only. One misorientation rate is
-fitted for all kinds, so a rate that is higher at CpG transitions is not modeled either
-(`outgroup_disagreement_and_misorientation.csv` has the outgroup disagreement).
+rate of every kind of mutation at CpG in coding sequence only.
+
+**Misread ancestors (added 2027-01-02).** The main table fits one misorientation rate. Two
+checks follow it: one free rate per kind of change (`sfs_kind_of_change_misorientation_per_kind.csv`),
+and a grid of extra G/C>A/T transitions read as A/T>G/C (`sfs_kind_of_change_misorientation_grid.csv`).
+In a scratch run (40 bootstraps) the excess of 4-fold sites over introns stays: non-CpG
+transitions 0.38 [0.34, 0.43], CpG transitions 0.63 [0.59, 0.67]. An error shared by both site
+classes cancels; to remove the non-CpG excess, 7-8% of these transitions would have to be
+misread at 4-fold sites and none more in introns.
+
+**C over G by expression (added 2027-01-02).** `sfs_allele_design()` reads the same spectra as a
+force for C over G whatever the change, which gene conversion cannot produce
+(`sfs_C_over_G_by_expression.csv`). It is the polymorphism counterpart of stage 20.
+
+## Codon preference against introns (stage 20, 2027-01-02)
+
+Stage 05 takes the preferred codon from the most highly expressed genes. de Oliveira et al.
+(2021, MBE 38:3247) show that this can name the wrong codon. Stage 20 asks the question without
+expression: which codon is used more than introns of the same genes predict, at third positions
+with the same two neighboring bases (`src/preferred_from_introns.R`)? Mutation, CpG effects, gene
+conversion and regional composition act on introns too, so they are part of the expectation.
+
+| Output (`results/`) | Content |
+|---|---|
+| `preferred_codons_vs_introns.csv` | per family: the codon called from expression, from introns, from 3' UTRs, from rare intron SNPs (mutation only), from the top 2% and from intronless genes, with margins and 95% intervals |
+| `codon_preference_vs_introns.csv`, `preferred_codons_vs_introns_no_CpG.csv` | preference of every codon, all contexts and without CpG |
+| `codon_preference_vs_introns_by_expression.csv` | preference by expression for codons, 3' UTRs and 5' UTRs |
+| `codon_preference_shift_top_vs_bulk.csv` | top 2% against the 33-90% bulk, also matched on exon number and CDS length |
+| `same_neighbors_two_vs_four_fold.csv` | the same base change beside the same bases in two-fold and four-fold families |
+| `figure_panels/FigP_A-C` | preference by expression; same neighbors; preference of every codon |
+
+How to read it:
+
+- **Base class is the easy part.** Third positions are richer in G and C than introns, so C/G-ending
+  calls are nearly automatic. The exact codon, C or G, is the informative comparison.
+- **The expression pattern has a control.** 3' UTRs show what separates exons from introns without
+  codons. 5' UTRs do shift toward C at the top, by about half as much as codons.
+- **The same-neighbors test needs no reference.** Whatever acts on bases given their neighbors moves
+  two-fold and four-fold families alike. A difference between them means something acts on codons.
+- Composition is a long-term average. It does not say that selection of this size acts today.
+
+Needs `control_meta` (checkpoint after stage 17, 18 or 19) and the calls of stage 05. About 2 minutes
+with `INTRON_BOOT=500` (default). After a full run made before this stage existed:
+
+```bash
+sbatch Bash_scripts/run_main_CUB.sh --only 19,20
+```
 
 ## Tests
 
@@ -270,6 +314,7 @@ python3 tests/test_intronic_polarized.py   # synthetic VCF: --polarized-out coun
 python3 tests/test_polarized_context.py    # flanking bases of polarized sites, both strands, all site classes
 Rscript tests/test_sfs_joint_model.R       # joint SFS model: recovers known forces, gradients, bootstrap
 Rscript tests/test_sfs_kind_of_change.R    # by kind of change: CpG tags, neighbors, recovery, bootstrap
+Rscript tests/test_preferred_from_introns.R  # contexts counted right; no false preference; known selection recovered
 Rscript tests/test_expression_profiles.R   # expression level, maximum, breadth; windows; smooths on breadth
 Rscript tests/test_local_bias.R            # S_local recovers S when mutation bias varies with S
 Rscript formal/numeric_crosscheck.R        # R code against the Lean-proved closed forms
@@ -300,7 +345,8 @@ Rscript tests/compare_results.R <results_A> <results_B> [report.tsv]   # two run
 | 16 preferred frequency | 12.2-12.3 | Fig S3 (`Preferred_Mean_preferred_freq_Partial_Effect.pdf`) |
 | 17 hump by compartment | 14 | the former "hump" claim; superseded by stage 15 (b), see below |
 | 18 joint SFS model | new (2026-12) | the 4-fold vs intron force b, with mapping controls |
-| 19 SFS by kind of change | new (2026-12-24) | the same force split by CpG and transition/transversion (`sfs_kind_of_change_*.csv`, `FigK_*`) |
+| 19 SFS by kind of change | new (2026-12-24) | the same force split by CpG and transition/transversion (`sfs_kind_of_change_*.csv`, `FigK_*`); C over G by expression |
+| 20 preferred codons vs introns | new (2027-01-02) | preferred codons without expression, and preference over introns by expression (`FigP_*`) |
 
 Not produced by the pipeline: Table 1 (intron and intergenic nucleotide
 frequencies, an AnaCoDa input), Table S4 (sequencing replicates) and Table S8

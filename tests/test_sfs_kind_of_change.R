@@ -122,5 +122,19 @@ for (by in c("cpg", "neighbor")) {
 }
 n7 <- sfs_kind_table(list(a = sfs_kind_spectra(part7, m)), list(p = data.table(Gene = genes, group = "all")), ker, min_snps = 100, min_kind_snps = 10)
 check(nrow(n7) == 12 && all(is.finite(n7$gamma)), "a table fitted from a file with N neighbors")
+## (7) ancestors misread more often at transitions, no force anywhere
+Af <- des$A; rv <- des$rev; lab <- sfs_misorientation_groups(rownames(Af)); e_true <- c(ts_CpG = 0.06, ts_other = 0.03, tv_CpG = 0.005, tv_other = 0.005, CG = 0.005, AT = 0.005)
+T0 <- outer(theta[rownames(Af)], sfs_F(0, ker)[1:(m - 1)] * r_true); ep <- e_true[lab]
+E0 <- (1 - ep) * T0 + ep[rv] * T0[rv, (m - 1):1]; set.seed(11); N0 <- matrix(rpois(length(E0), E0), nrow(E0), dimnames = dimnames(T0))
+f1 <- sfs_fit_design(N0, ker, Af, rv); fk <- sfs_fit_design(N0, ker, Af, rv, eps_group = lab)
+cat("misread transitions, no force: one rate ", sprintf("%.2f", f1$par[1:4]), "| one per kind", sprintf("%.2f", fk$par[1:4]), "\n")
+check(max(abs(fk$par)) < 0.1 && max(abs(fk$eps[c("ts_CpG", "ts_other")] - c(0.06, 0.03))) < 0.01, "one misorientation rate per kind: no force, rates recovered")
+check(fk$ll >= f1$ll - 1e-6 && abs(sfs_fit_design(N0, ker, Af, rv, eps = rep(0.01, nrow(Af)))$ll - sfs_fit_design(N0, ker, Af, rv, eps = 0.01)$ll) < 1e-3, "nested likelihoods; one fixed rate per class = one fixed rate")
+## (8) C over G as its own force
+d2 <- sfs_allele_design(rownames(Af)); g2 <- c(C_over_G = 0.3, ts = 0.5, tv = -0.1, CpG_ts = 0.6, CpG_tv = 0.5, CpG_CG = 0.4); gam <- as.vector(d2$A[, names(g2)] %*% g2)
+T2 <- t(vapply(seq_along(gam), function(i) theta[rownames(Af)][i] * sfs_F(gam[i], ker)[1:(m - 1)] * r_true, numeric(m - 1))); dimnames(T2) <- dimnames(T0)
+set.seed(12); N2 <- matrix(rpois(length(T2), T2), nrow(T2), dimnames = dimnames(T0)); f2 <- sfs_fit_design(N2, ker, d2$A, d2$rev)
+check(max(abs(f2$par[names(g2)] - g2)) < 0.1, sprintf("allele design: six forces recovered, largest error %.3f", max(abs(f2$par[names(g2)] - g2))))
+
 if (!ok) quit(status = 1L)
 cat("SFS by kind of change test passed\n")

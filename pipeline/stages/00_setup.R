@@ -107,7 +107,7 @@ pipeline_src_files <- c(
   "gene_name_extractor.R", "integrate_intronic_polymorphism.R",
   "intronic_controls.R", "median_cl_boot.R", "merge_2_and_4_to_6_fold.R",
   "neutrality_analysis.R", "partition_polymorphism_by_preference.R", "PSPM.R",
-  "preferred_frequency.R", "recombination_expression_control.R",
+  "preferred_frequency.R", "preferred_from_introns.R", "recombination_expression_control.R",
   "selection_vs_mutation.R", "sfs_by_preference_class.R", "sfs_joint_model.R",
   "sfs_kind_of_change.R", "splitInPartsAux.R",
   "theme_custom.R", "tRNA_codon_correlation.R", "trna_supply_validation.R",
